@@ -7,6 +7,7 @@ import { rolesApi, RoleItem } from '../api/roles.api';
 import { RootState } from '../store/store';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPersonName, formatPKR } from '../utils/format';
+import { getBusinessPhones } from '../lib/businessContact';
 import { PERMISSION_MODULES, FeatureKey } from '../types/permissions';
 
 export const EmployeesPage: React.FC = () => {
@@ -45,6 +46,7 @@ export const EmployeesPage: React.FC = () => {
     hourlyRate: 600,
     pin: '',
     phone: '',
+    secondaryPhone: '',
   });
 
   // Edit Employee & Permissions Modal
@@ -56,6 +58,7 @@ export const EmployeesPage: React.FC = () => {
     email: '',
     username: '',
     phone: '',
+    secondaryPhone: '',
     hourlyRate: 600,
     role: 'WAITER',
     roleId: '',
@@ -211,6 +214,7 @@ export const EmployeesPage: React.FC = () => {
         hourlyRate: 600,
         pin: '',
         phone: '',
+        secondaryPhone: '',
       });
     } catch (err: any) {
       alert(err.response?.data?.error || err.response?.data?.message || 'Failed to create employee');
@@ -226,6 +230,7 @@ export const EmployeesPage: React.FC = () => {
       email: emp.email || '',
       username: emp.username || '',
       phone: emp.phone || '',
+      secondaryPhone: emp.secondaryPhone || '',
       hourlyRate: emp.hourlyRate || 0,
       role: emp.role,
       roleId: emp.roleId || '',
@@ -268,6 +273,7 @@ export const EmployeesPage: React.FC = () => {
         email: editForm.email.trim() || undefined,
         username: editForm.username.trim() || undefined,
         phone: editForm.phone.trim() || undefined,
+        secondaryPhone: editForm.secondaryPhone.trim(),
         hourlyRate: editForm.hourlyRate,
         roleId: editForm.roleId || undefined,
         role: editForm.role,
@@ -557,7 +563,12 @@ export const EmployeesPage: React.FC = () => {
                       {formatPersonName(`${emp.firstName} ${emp.lastName}`)}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{emp.email}</div>
-                    {emp.phone && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>📞 {emp.phone}</div>}
+                    {getBusinessPhones({ phone: emp.phone, secondaryPhone: emp.secondaryPhone }).length > 0 && (
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        📞{' '}
+                        {getBusinessPhones({ phone: emp.phone, secondaryPhone: emp.secondaryPhone }).join(' • ')}
+                      </div>
+                    )}
                   </div>
                   <span
                     className="badge"
@@ -879,6 +890,19 @@ export const EmployeesPage: React.FC = () => {
                       onChange={(e) => setNewEmployee({ ...newEmployee, phone: e.target.value })}
                     />
                   </div>
+                  <div className="form-group">
+                    <label className="input-label">
+                      <span>Secondary Contact Phone</span>
+                      <span className="label-hint">Optional</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Second number (optional)"
+                      className="input-field"
+                      value={newEmployee.secondaryPhone}
+                      onChange={(e) => setNewEmployee({ ...newEmployee, secondaryPhone: e.target.value })}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -977,6 +1001,16 @@ export const EmployeesPage: React.FC = () => {
                     className="input-field"
                     value={editForm.phone}
                     onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="input-label">Secondary Contact Phone</label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={editForm.secondaryPhone}
+                    onChange={(e) => setEditForm({ ...editForm, secondaryPhone: e.target.value })}
                   />
                 </div>
 

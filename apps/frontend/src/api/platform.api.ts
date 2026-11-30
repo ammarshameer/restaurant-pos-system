@@ -98,6 +98,7 @@ export interface PlatformTenant {
     lastName: string;
     email: string;
     phone?: string;
+    secondaryPhone?: string;
     role: string;
   } | null;
 }

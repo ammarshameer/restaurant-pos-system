@@ -12,6 +12,7 @@ import {
   clearPlatformSession,
   enterSupportMode,
 } from '../lib/session';
+import { getBusinessPhones } from '../lib/businessContact';
 import { loginSuccess } from '../store/slices/authSlice';
 import PlatformThemeToggle from '../components/PlatformThemeToggle';
 import { FEATURES, FeatureKey } from '../types/permissions';
@@ -775,7 +776,13 @@ export const PlatformDashboardPage: React.FC = () => {
                           )}
                           <div>
                             <div style={{ fontWeight: 700 }}>{t.name}</div>
-                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>{t.phone || t.email}</div>
+                            <div style={{ fontSize: '11px', color: '#94a3b8' }}>
+                              {getBusinessPhones({
+                                phone: t.phone,
+                                ownerPhone: t.owner?.phone,
+                                ownerSecondaryPhone: t.owner?.secondaryPhone,
+                              }).join(' • ') || t.email}
+                            </div>
                           </div>
                         </div>
                       </td>

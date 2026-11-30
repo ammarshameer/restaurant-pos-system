@@ -19,6 +19,7 @@ export interface Employee {
   overtimeEligible?: boolean;
   pin?: string;
   phone?: string;
+  secondaryPhone?: string;
   isActive: boolean;
   isClockedIn?: boolean;
   clockInTime?: string;
@@ -53,6 +54,7 @@ function mapEmployee(e: any): Employee {
     overtimeEligible: e.overtimeEligible !== undefined ? Boolean(e.overtimeEligible) : undefined,
     pin: e.pin,
     phone: e.phone,
+    secondaryPhone: e.secondaryPhone,
     isActive: Boolean(e.isActive),
     isClockedIn: Boolean(e.isClockedIn || (e.timeEntries && e.timeEntries.some((te: any) => !te.clockOut))),
     clockInTime: e.timeEntries?.find((te: any) => !te.clockOut)?.clockIn

@@ -7,6 +7,7 @@ export interface OwnerProfile {
   username?: string | null;
   email: string;
   phone?: string | null;
+  secondaryPhone?: string | null;
   address?: string | null;
   logoUrl?: string | null;
   restaurant?: {
@@ -22,6 +23,7 @@ export interface OwnerProfileUpdate {
   username?: string;
   email: string;
   phone: string;
+  secondaryPhone?: string;
   address: string;
   logoUrl?: string | null;
   businessLogoUrl?: string | null;

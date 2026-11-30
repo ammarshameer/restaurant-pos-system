@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { OrderService } from './order.service';
 import { CustomerCreditService } from './customer-credit.service';
 import { ValidationError } from '../lib/errors';
+import { getOwnerContactDetails } from '../utils/ownerContact';
 import { getIO } from '../websocket';
 
 export type PaymentMethod = 'CASH' | 'CARD' | 'QR' | 'ONLINE' | string;
@@ -591,6 +592,7 @@ export class PaymentService {
     }
 
     const restaurant = order.restaurant;
+    const ownerContact = await getOwnerContactDetails(prisma, restaurant.id);
 
     const totalPaid = (order.payments || [])
       .filter((p: any) => p.status === 'COMPLETED')
@@ -602,9 +604,12 @@ export class PaymentService {
       restaurant: {
         id: restaurant.id,
         name: restaurant.name,
-        address: restaurant.address || '123 Main Street, Suite 100',
-        phone: restaurant.phone || '+1 (555) 000-0000',
-        email: restaurant.email || 'info@restaurant.com',
+        address: restaurant.address || '',
+        phone: restaurant.phone || '',
+        ownerAddress: ownerContact.ownerAddress,
+        ownerPhone: ownerContact.ownerPhone,
+        ownerSecondaryPhone: ownerContact.ownerSecondaryPhone,
+        email: restaurant.email || '',
       },
       order: {
         id: order.id,

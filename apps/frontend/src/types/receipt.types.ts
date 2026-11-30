@@ -18,8 +18,12 @@ export interface ReceiptData {
     name: string;
     address: string;
     phone: string;
+    secondaryPhone?: string | null;
     email: string;
     logoUrl?: string | null;
+    ownerAddress?: string | null;
+    ownerPhone?: string | null;
+    ownerSecondaryPhone?: string | null;
   };
   server?: string;
   orderType?: string;

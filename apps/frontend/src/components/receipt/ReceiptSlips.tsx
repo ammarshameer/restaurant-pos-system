@@ -25,7 +25,7 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
   const branding = getReceiptBranding(receiptData.restaurant);
   const restaurantName = branding.name;
   const restaurantAddress = branding.address;
-  const restaurantPhone = branding.phone;
+  const restaurantPhones = branding.phones;
   const restaurantLogo = branding.logoUrl;
   const orderNumStr = getOrderNumber(receiptData);
   const typeDisplay = receiptData.orderType || 'Dine In';
@@ -45,9 +45,11 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
         {restaurantAddress && (
           <div style={{ fontSize: '12px', fontWeight: 600, color: '#333' }}>{restaurantAddress}</div>
         )}
-        {restaurantPhone && (
-          <div style={{ fontSize: '12px', fontWeight: 600, color: '#333' }}>Tel: {restaurantPhone}</div>
-        )}
+        {restaurantPhones.map((phone, index) => (
+          <div key={phone} style={{ fontSize: '12px', fontWeight: 600, color: '#333' }}>
+            {index === 0 ? 'Tel' : `Tel ${index + 1}`}: {phone}
+          </div>
+        ))}
       </div>
 
       <hr className="receipt-divider" />

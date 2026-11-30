@@ -16,6 +16,9 @@ export interface BusinessSettings {
   themeMode?: string | null;
   /** Address managed in Owner Profile and printed on customer receipts. */
   ownerAddress?: string | null;
+  /** Mobile numbers managed in Owner Profile and printed on customer receipts. */
+  ownerPhone?: string | null;
+  ownerSecondaryPhone?: string | null;
 }
 
 export interface BusinessBranding {
@@ -29,6 +32,8 @@ export interface BusinessBranding {
   themePalette?: string | null;
   themeMode?: string | null;
   ownerAddress?: string | null;
+  ownerPhone?: string | null;
+  ownerSecondaryPhone?: string | null;
 }
 
 export const settingsApi = {

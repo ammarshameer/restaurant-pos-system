@@ -895,6 +895,7 @@ export class AuthService {
         username: true,
         email: true,
         phone: true,
+        secondaryPhone: true,
         address: true,
         logoUrl: true,
         restaurant: { select: { name: true, slug: true, logoUrl: true } },
@@ -915,6 +916,7 @@ export class AuthService {
       username?: string;
       email?: string;
       phone?: string;
+      secondaryPhone?: string;
       address?: string;
       logoUrl?: string | null;
       businessLogoUrl?: string | null;
@@ -977,6 +979,10 @@ export class AuthService {
     }
 
     const phone = data.phone !== undefined ? data.phone.trim() || null : employee.phone;
+    const secondaryPhone =
+      data.secondaryPhone !== undefined
+        ? data.secondaryPhone.trim() || null
+        : employee.secondaryPhone;
     const address = data.address !== undefined ? data.address.trim() || null : employee.address;
     if (!address?.trim()) {
       throw new ValidationError('Address is required');
@@ -1007,6 +1013,7 @@ export class AuthService {
           email,
           username,
           phone,
+          secondaryPhone,
           address,
           logoUrl,
         },
@@ -1017,6 +1024,7 @@ export class AuthService {
           username: true,
           email: true,
           phone: true,
+          secondaryPhone: true,
           address: true,
           logoUrl: true,
           restaurant: { select: { name: true, slug: true, logoUrl: true } },

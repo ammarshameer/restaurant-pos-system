@@ -110,6 +110,9 @@ export interface Payslip {
     name: string;
     address?: string | null;
     phone?: string | null;
+    ownerAddress?: string | null;
+    ownerPhone?: string | null;
+    ownerSecondaryPhone?: string | null;
     email?: string | null;
     logoUrl?: string | null;
   };

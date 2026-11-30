@@ -131,9 +131,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     if (isOpen && !androidBrowser) void refreshPrinters();
   }, [isOpen, androidBrowser, refreshPrinters]);
 
-  // Owner Profile, business settings and platform admin can all change the
-  // address while a till is open. Fetch branding every time the slip modal
-  // opens so the preview and every print path use the BO's current address.
+  // Owner Profile, business settings and platform admin can all change BO
+  // details while a till is open. Fetch branding every time the slip modal
+  // opens so the preview and every print path use the BO's current details.
   useEffect(() => {
     if (!isOpen) {
       setLiveBranding(null);
@@ -147,11 +147,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         cacheReceiptBranding(branding);
         setLiveBranding({
           name: branding.name,
-          // The Owner Profile address is the one BO edits and wants on slips.
-          address: branding.ownerAddress?.trim() || branding.address || '',
+          address: branding.address || '',
           phone: branding.phone || '',
           email: '',
           logoUrl: branding.logoUrl,
+          // Let the shared receipt helper apply owner-over-settings precedence.
+          ownerAddress: branding.ownerAddress ?? null,
+          ownerPhone: branding.ownerPhone ?? null,
+          ownerSecondaryPhone: branding.ownerSecondaryPhone ?? null,
         });
       })
       .catch(() => {

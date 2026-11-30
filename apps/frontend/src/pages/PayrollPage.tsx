@@ -9,6 +9,7 @@ import {
   Payslip,
 } from '../api/payroll.api';
 import { employeeApi, Employee } from '../api/employee.api';
+import { getBusinessPhones } from '../lib/businessContact';
 import { useSelector } from 'react-redux';
 import { RootState } from '../store/store';
 
@@ -53,6 +54,7 @@ export const PayrollPage: React.FC = () => {
   const [showPayslipModal, setShowPayslipModal] = useState<boolean>(false);
   const [activePayslip, setActivePayslip] = useState<Payslip | null>(null);
   const [payslipFormat, setPayslipFormat] = useState<'A4' | 'THERMAL_80MM'>('A4');
+  const payslipBusinessPhones = getBusinessPhones(activePayslip?.business);
 
   const [showPayModal, setShowPayModal] = useState<boolean>(false);
   const [payoutMethod, setPayoutMethod] = useState<string>('BANK_TRANSFER');
@@ -1170,8 +1172,14 @@ export const PayrollPage: React.FC = () => {
                     <h2 style={{ fontSize: '22px', fontWeight: 800, margin: '0 0 4px 0', color: '#111827' }}>
                       {activePayslip.business?.name || 'Restaurant POS'}
                     </h2>
-                    <div style={{ fontSize: '13px', color: '#6b7280' }}>{activePayslip.business?.address}</div>
-                    <div style={{ fontSize: '13px', color: '#6b7280' }}>Phone: {activePayslip.business?.phone}</div>
+                    <div style={{ fontSize: '13px', color: '#6b7280' }}>
+                      {activePayslip.business?.ownerAddress || activePayslip.business?.address}
+                    </div>
+                    {payslipBusinessPhones.map((phone, index) => (
+                      <div key={phone} style={{ fontSize: '13px', color: '#6b7280' }}>
+                        {index === 0 ? 'Phone' : `Phone ${index + 1}`}: {phone}
+                      </div>
+                    ))}
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div style={{ fontSize: '20px', fontWeight: 800, color: '#1e3a8a' }}>PAYSLIP</div>
@@ -1284,6 +1292,16 @@ export const PayrollPage: React.FC = () => {
               <div style={{ background: '#fff', color: '#000', padding: '20px', width: '300px', margin: '0 auto', fontFamily: 'monospace', fontSize: '12px' }}>
                 <div style={{ textAlign: 'center', marginBottom: '10px' }}>
                   <div style={{ fontWeight: 800, fontSize: '15px' }}>{activePayslip.business?.name || 'Restaurant POS'}</div>
+                  {activePayslip.business?.ownerAddress || activePayslip.business?.address ? (
+                    <div style={{ fontSize: '10px' }}>
+                      {activePayslip.business?.ownerAddress || activePayslip.business?.address}
+                    </div>
+                  ) : null}
+                  {payslipBusinessPhones.map((phone, index) => (
+                    <div key={phone} style={{ fontSize: '10px' }}>
+                      {index === 0 ? 'Tel' : `Tel ${index + 1}`}: {phone}
+                    </div>
+                  ))}
                   <div>SALARY RECEIPT ({activePayslip.month})</div>
                   <div style={{ fontSize: '10px' }}>{activePayslip.payslipNumber}</div>
                   <div>--------------------------------</div>

@@ -342,6 +342,7 @@ export class PlatformService {
             lastName: true,
             email: true,
             phone: true,
+            secondaryPhone: true,
             role: true,
             isActive: true,
             createdAt: true,
@@ -385,6 +386,7 @@ export class PlatformService {
               lastName: owner.lastName,
               email: owner.email,
               phone: owner.phone,
+              secondaryPhone: owner.secondaryPhone,
               role: owner.role,
             }
           : null,

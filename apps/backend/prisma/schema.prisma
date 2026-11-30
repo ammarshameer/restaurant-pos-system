@@ -140,6 +140,7 @@ model Employee {
   email            String?  @unique
   username         String?
   phone            String?
+  secondaryPhone   String?
   address          String?
   logoUrl          String?
   role             String   @default("SERVER")

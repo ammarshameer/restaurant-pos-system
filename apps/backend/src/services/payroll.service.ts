@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { ValidationError, NotFoundError } from '../lib/errors';
+import { getOwnerContactDetails } from '../utils/ownerContact';
 import { ExpensesService } from './expenses.service';
 
 const prisma = new PrismaClient();
@@ -783,16 +784,19 @@ export class PayrollService {
     });
     if (!line) throw new NotFoundError('Payslip line not found');
 
-    const business = await prisma.restaurant.findUnique({
-      where: { id: restaurantId },
-      select: {
-        name: true,
-        address: true,
-        phone: true,
-        email: true,
-        logoUrl: true,
-      },
-    });
+    const [business, ownerContact] = await Promise.all([
+      prisma.restaurant.findUnique({
+        where: { id: restaurantId },
+        select: {
+          name: true,
+          address: true,
+          phone: true,
+          email: true,
+          logoUrl: true,
+        },
+      }),
+      getOwnerContactDetails(prisma, restaurantId),
+    ]);
 
     return {
       payslipNumber: `PS-${line.payrollRun.month}-${line.id.slice(-5)}`,
@@ -800,7 +804,12 @@ export class PayrollService {
       runStatus: line.payrollRun.status,
       paymentMethod: line.payrollRun.paymentMethod || 'BANK_TRANSFER',
       paidAt: line.payrollRun.paidAt,
-      business,
+      business: {
+        ...business,
+        ownerAddress: ownerContact.ownerAddress,
+        ownerPhone: ownerContact.ownerPhone,
+        ownerSecondaryPhone: ownerContact.ownerSecondaryPhone,
+      },
       employee: {
         id: line.employee.id,
         name: `${line.employee.firstName} ${line.employee.lastName}`,

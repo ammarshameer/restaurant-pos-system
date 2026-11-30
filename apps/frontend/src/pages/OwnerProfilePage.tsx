@@ -153,6 +153,7 @@ export const OwnerProfilePage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [secondaryPhone, setSecondaryPhone] = useState('');
   const [address, setAddress] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [businessLogoUrl, setBusinessLogoUrl] = useState<string | null>(null);
@@ -170,6 +171,7 @@ export const OwnerProfilePage: React.FC = () => {
         setUsername(profile.username || '');
         setEmail(profile.email || '');
         setPhone(profile.phone || '');
+        setSecondaryPhone(profile.secondaryPhone || '');
         setAddress(profile.address || '');
         setLogoUrl(profile.logoUrl || null);
         setBusinessLogoUrl(profile.restaurant?.logoUrl || null);
@@ -207,6 +209,7 @@ export const OwnerProfilePage: React.FC = () => {
         username: username.trim(),
         email: email.trim(),
         phone: phone.trim(),
+        secondaryPhone: secondaryPhone.trim(),
         address: address.trim(),
         logoUrl,
         businessLogoUrl,
@@ -370,12 +373,22 @@ export const OwnerProfilePage: React.FC = () => {
           }}
         >
           <div>
-            <label style={labelStyle}>Mobile Number</label>
+            <label style={labelStyle}>Mobile Number 1</label>
             <input
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+92 300 1234567"
+              style={fieldStyle}
+            />
+          </div>
+          <div>
+            <label style={labelStyle}>Mobile Number 2 (optional)</label>
+            <input
+              type="tel"
+              value={secondaryPhone}
+              onChange={(e) => setSecondaryPhone(e.target.value)}
+              placeholder="Second number shown on slips"
               style={fieldStyle}
             />
           </div>
@@ -388,6 +401,10 @@ export const OwnerProfilePage: React.FC = () => {
               style={fieldStyle}
             />
           </div>
+        </div>
+
+        <div style={{ marginTop: '-8px', marginBottom: '20px', fontSize: '12px', color: 'var(--text-muted)' }}>
+          Both mobile numbers appear on customer slips when provided.
         </div>
 
         <div style={{ maxWidth: '360px', marginBottom: '24px' }}>

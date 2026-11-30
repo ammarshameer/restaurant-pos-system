@@ -6,6 +6,7 @@ import {
   requirePermission,
 } from '../middleware/auth';
 import { slugify } from '../permissions';
+import { getOwnerContactDetails } from '../utils/ownerContact';
 import { validateLogo } from '../utils/validateLogo';
 
 const router = Router();
@@ -21,20 +22,6 @@ export const PALETTES = [
   'rose',
   'midnight',
 ] as const;
-
-/** Address the business owner manages in Owner Profile; printed on slips. */
-async function getOwnerAddress(restaurantId: string): Promise<string | null> {
-  const owner = await prisma.employee.findFirst({
-    where: {
-      restaurantId,
-      isActive: true,
-      OR: [{ role: 'OWNER' }, { roleRecord: { isOwnerRole: true } }],
-    },
-    select: { address: true },
-    orderBy: { createdAt: 'asc' },
-  });
-  return owner?.address?.trim() || null;
-}
 
 router.get('/branding', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -54,7 +41,7 @@ router.get('/branding', async (req: AuthRequest, res: Response, next: NextFuncti
       },
     });
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
-    res.json({ ...restaurant, ownerAddress: await getOwnerAddress(restaurantId) });
+    res.json({ ...restaurant, ...(await getOwnerContactDetails(prisma, restaurantId)) });
   } catch (error) {
     next(error);
   }
@@ -87,7 +74,7 @@ router.get('/business', requirePermission('settings.manage'), async (req: AuthRe
       return res.status(404).json({ error: 'Restaurant profile not found' });
     }
 
-    res.json({ ...restaurant, ownerAddress: await getOwnerAddress(restaurantId) });
+    res.json({ ...restaurant, ...(await getOwnerContactDetails(prisma, restaurantId)) });
   } catch (error) {
     next(error);
   }
@@ -164,7 +151,7 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
       },
     });
 
-    res.json({ ...updated, ownerAddress: await getOwnerAddress(restaurantId) });
+    res.json({ ...updated, ...(await getOwnerContactDetails(prisma, restaurantId)) });
   } catch (error) {
     next(error);
   }

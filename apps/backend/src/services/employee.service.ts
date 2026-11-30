@@ -146,6 +146,7 @@ export class EmployeeService {
           hourlyRate: true,
           overtimeEligible: true,
           phone: true,
+          secondaryPhone: true,
           createdAt: true,
           updatedAt: true,
           roleRecord: {
@@ -207,6 +208,7 @@ export class EmployeeService {
         hourlyRate: true,
         overtimeEligible: true,
         phone: true,
+        secondaryPhone: true,
         createdAt: true,
         updatedAt: true,
         roleRecord: {
@@ -247,6 +249,7 @@ export class EmployeeService {
       dailyRate?: number;
       overtimeEligible?: boolean;
       phone?: string;
+      secondaryPhone?: string;
       permissionOverrides?: Array<{ permission: string; granted: boolean }>;
     },
     requester?: { id: string; isOwnerRole?: boolean; role?: string; permissions?: string[] }
@@ -410,6 +413,7 @@ export class EmployeeService {
         dailyRate: data.dailyRate !== undefined ? Number(data.dailyRate) : null,
         overtimeEligible: data.overtimeEligible !== undefined ? Boolean(data.overtimeEligible) : true,
         phone: data.phone?.trim() || null,
+        secondaryPhone: data.secondaryPhone?.trim() || null,
         isActive: true,
         ...(data.permissionOverrides && data.permissionOverrides.length > 0
           ? {
@@ -437,6 +441,7 @@ export class EmployeeService {
         hourlyRate: true,
         overtimeEligible: true,
         phone: true,
+        secondaryPhone: true,
         createdAt: true,
       },
     });
@@ -501,6 +506,7 @@ export class EmployeeService {
     if (data.firstName !== undefined) updateData.firstName = data.firstName.trim();
     if (data.lastName !== undefined) updateData.lastName = data.lastName.trim();
     if (data.phone !== undefined) updateData.phone = data.phone?.trim() || null;
+    if (data.secondaryPhone !== undefined) updateData.secondaryPhone = data.secondaryPhone?.trim() || null;
     if (data.hourlyRate !== undefined) updateData.hourlyRate = data.hourlyRate !== null ? Number(data.hourlyRate) : null;
     if (data.salaryType !== undefined) updateData.salaryType = data.salaryType;
     if (data.monthlySalary !== undefined) updateData.monthlySalary = data.monthlySalary !== null ? Number(data.monthlySalary) : null;
@@ -671,6 +677,7 @@ export class EmployeeService {
         hourlyRate: true,
         overtimeEligible: true,
         phone: true,
+        secondaryPhone: true,
         updatedAt: true,
         roleRecord: {
           select: {

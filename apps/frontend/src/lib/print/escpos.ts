@@ -142,7 +142,9 @@ class Builder {
     this.align('center').bold(true);
     this.size(2, 2).line(branding.name).size(1, 1);
     if (branding.address) this.wrapped(branding.address);
-    if (branding.phone) this.line('Tel: ' + branding.phone);
+    branding.phones.forEach((phone, index) => {
+      this.line(`${index === 0 ? 'Tel' : `Tel ${index + 1}`}: ${phone}`);
+    });
     this.bold(false).align('left').rule();
 
     this.row('Order #: ' + orderNo, when);
