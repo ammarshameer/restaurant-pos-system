@@ -1734,7 +1734,8 @@ select.form-input option,
   background: #ffffff;
   color: #000000;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1.4;
   padding: 24px 20px;
   width: 100%;
@@ -1778,7 +1779,7 @@ select.form-input option,
 }
 
 .receipt-restaurant-name {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -1808,28 +1809,29 @@ select.form-input option,
 }
 
 .receipt-total-row {
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 17px;
+  font-weight: 900;
   margin: 8px 0;
 }
 
 .receipt-footer {
   text-align: center;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
   margin-top: 16px;
   color: #555;
 }
 
 /* KOT Specific Thermal Ticket Styles */
 .kot-title {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .kot-subtitle {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   color: #333;
@@ -1839,7 +1841,7 @@ select.form-input option,
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .kot-label {
@@ -1848,7 +1850,7 @@ select.form-input option,
 }
 
 .kot-val.highlight {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 900;
   background: #000;
   color: #fff;
@@ -1863,7 +1865,8 @@ select.form-input option,
   background: #f1f5f9;
   border: 1px solid #cbd5e1;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .kot-items-list {
@@ -1873,7 +1876,7 @@ select.form-input option,
 .kot-items-header {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   border-bottom: 2px solid #000;
   padding-bottom: 4px;
@@ -1893,7 +1896,7 @@ select.form-input option,
 }
 
 .kot-item-qty {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 900;
   min-width: 38px;
   line-height: 1;
@@ -1904,13 +1907,13 @@ select.form-input option,
 }
 
 .kot-item-name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1.2;
 }
 
 .kot-item-note {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: #b91c1c;
   margin-top: 3px;

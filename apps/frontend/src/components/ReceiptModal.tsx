@@ -10,6 +10,8 @@ import {
   printReceiptDirect,
 } from '../lib/print/printClient';
 import type { AvailablePrinter, PrintRenderMode } from '../lib/print/printClient';
+import { settingsApi } from '../api/settings.api';
+import { cacheReceiptBranding } from '../lib/receiptBranding';
 
 export type { ReceiptData, ReceiptItem } from '../types/receipt.types';
 
@@ -44,6 +46,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [loadingPrinters, setLoadingPrinters] = useState(false);
   const [printerError, setPrinterError] = useState<string | null>(null);
   const [renderMode, setRenderMode] = useState<PrintRenderMode>(readRenderMode);
+  const [liveBranding, setLiveBranding] = useState<ReceiptData['restaurant'] | null>(null);
   const androidBrowser = /Android/i.test(navigator.userAgent);
   const hostPlatform =
     (/Windows/i.test(navigator.userAgent)
@@ -128,7 +131,47 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     if (isOpen && !androidBrowser) void refreshPrinters();
   }, [isOpen, androidBrowser, refreshPrinters]);
 
-  if (!isOpen || !receiptData) return null;
+  // Owner Profile, business settings and platform admin can all change the
+  // address while a till is open. Fetch branding every time the slip modal
+  // opens so the preview and every print path use the BO's current address.
+  useEffect(() => {
+    if (!isOpen) {
+      setLiveBranding(null);
+      return;
+    }
+    let active = true;
+    settingsApi
+      .getBranding()
+      .then((branding) => {
+        if (!active) return;
+        cacheReceiptBranding(branding);
+        setLiveBranding({
+          name: branding.name,
+          // The Owner Profile address is the one BO edits and wants on slips.
+          address: branding.ownerAddress?.trim() || branding.address || '',
+          phone: branding.phone || '',
+          email: '',
+          logoUrl: branding.logoUrl,
+        });
+      })
+      .catch(() => {
+        // Keep the cached business details when the API is unavailable.
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const printableReceipt = React.useMemo(() => {
+    if (!receiptData) return null;
+    if (!liveBranding) return receiptData;
+    return {
+      ...receiptData,
+      restaurant: { ...(receiptData.restaurant ?? {}), ...liveBranding },
+    };
+  }, [receiptData, liveBranding]);
+
+  if (!isOpen || !receiptData || !printableReceipt) return null;
 
   const handleSelectPrinter = (printerName: string) => {
     setSelectedPrinter(printerName);
@@ -142,18 +185,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const handlePrint = async (tabToPrint?: ReceiptPrintMode) => {
     const mode = tabToPrint || activeTab;
     if (tabToPrint) setActiveTab(tabToPrint);
-    if (!receiptData || printing) return;
+    if (!printableReceipt || printing) return;
 
     setPrinting(true);
     setPrintNotice(null);
 
     try {
       if (androidBrowser) {
-        await printReceiptInBrowser(receiptData, mode);
+        await printReceiptInBrowser(printableReceipt, mode);
         setPrintNotice('Android print dialog opened.');
       } else {
         if (!selectedPrinter) throw new Error('Select an installed printer before printing.');
-        const result = await printReceiptDirect(receiptData, mode, {
+        const result = await printReceiptDirect(printableReceipt, mode, {
           printerName: selectedPrinter,
           renderMode,
         });
@@ -377,7 +420,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           <div className="print-slips-container">
             {/* 1. CUSTOMER RECEIPT (Rendered if BOTH or CUSTOMER active) */}
             {(activeTab === 'BOTH' || activeTab === 'CUSTOMER') && (
-              <CustomerSlip receiptData={receiptData} />
+              <CustomerSlip receiptData={printableReceipt} />
             )}
 
             {/* Visual separator between slips when previewing both */}
@@ -402,7 +445,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
             {/* 2. KITCHEN ORDER TICKET (KOT) - ONLY ITEM & QTY, NO PRICES */}
             {(activeTab === 'BOTH' || activeTab === 'KITCHEN') && (
-              <KitchenSlip receiptData={receiptData} />
+              <KitchenSlip receiptData={printableReceipt} />
             )}
           </div>
         </div>

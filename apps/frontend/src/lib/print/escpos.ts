@@ -1,10 +1,7 @@
 import type { ReceiptData, ReceiptItem } from '../../types/receipt.types';
 import type { ReceiptPrintMode } from '../../components/receipt/ReceiptSlips';
-import {
-  formatReceiptDate,
-  getOrderNumber,
-  RECEIPT_RESTAURANT_NAME,
-} from '../../components/receipt/ReceiptSlips';
+import { formatReceiptDate, getOrderNumber } from '../../components/receipt/ReceiptSlips';
+import { getReceiptBranding } from '../receiptBranding';
 import { formatPKR } from '../../utils/format';
 
 // ESC/POS builder that mirrors the receipt-modal preview (ReceiptSlips.tsx)
@@ -23,9 +20,6 @@ export interface EscPosOptions {
   cutMode?: CutMode;
   openDrawer?: boolean;
 }
-
-const DEFAULT_ADDRESS = 'Main Boulevard, Gulberg III, Lahore';
-const DEFAULT_PHONE = '+92 (42) 3578-9000';
 
 // Printers use a single-byte code page; keep output to plain ASCII.
 const ascii = (s: unknown): string =>
@@ -143,12 +137,13 @@ class Builder {
     const orderNo = getOrderNumber(r);
     const when = formatReceiptDate(r.date);
     const type = (r.orderType || 'Dine In').toUpperCase();
+    const branding = getReceiptBranding(r.restaurant);
 
     this.align('center').bold(true);
-    this.size(2, 2).line(RECEIPT_RESTAURANT_NAME).size(1, 1).bold(false);
-    this.wrapped(r.restaurant?.address || DEFAULT_ADDRESS);
-    this.line('Tel: ' + (r.restaurant?.phone || DEFAULT_PHONE));
-    this.align('left').rule();
+    this.size(2, 2).line(branding.name).size(1, 1);
+    if (branding.address) this.wrapped(branding.address);
+    if (branding.phone) this.line('Tel: ' + branding.phone);
+    this.bold(false).align('left').rule();
 
     this.row('Order #: ' + orderNo, when);
     this.row('TYPE: ' + type, 'Cashier: ' + (r.server || 'Cashier'));

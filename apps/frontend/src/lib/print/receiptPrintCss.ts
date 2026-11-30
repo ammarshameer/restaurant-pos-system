@@ -30,8 +30,8 @@ export const RECEIPT_PRINT_CSS = `
 
   body {
     font-family: Arial, Helvetica, sans-serif;
-    font-size: 11px;
-    line-height: 1.3;
+    font-size: 12px;
+    line-height: 1.35;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
@@ -98,8 +98,9 @@ export const RECEIPT_PRINT_CSS = `
     background: #ffffff !important;
     color: #000000 !important;
     font-family: "Courier New", Courier, monospace;
-    font-size: 11px;
-    line-height: 1.3;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.35;
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
@@ -119,7 +120,7 @@ export const RECEIPT_PRINT_CSS = `
   }
 
   .receipt-restaurant-name {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -154,27 +155,28 @@ export const RECEIPT_PRINT_CSS = `
   }
 
   .receipt-total-row {
-    font-size: 13px;
-    font-weight: 800;
+    font-size: 14px;
+    font-weight: 900;
     margin: 5px 0;
   }
 
   .receipt-footer {
     text-align: center;
-    font-size: 10px;
+    font-size: 11px;
+    font-weight: 600;
     margin-top: 8px;
     color: #000000;
   }
 
   .kot-title {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 900;
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
   .kot-subtitle {
-    font-size: 9px;
+    font-size: 10px;
     font-weight: 700;
     letter-spacing: 0.08em;
     color: #000000;
@@ -184,7 +186,7 @@ export const RECEIPT_PRINT_CSS = `
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .kot-label {
@@ -193,7 +195,7 @@ export const RECEIPT_PRINT_CSS = `
   }
 
   .kot-val.highlight {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 900;
     background: #000000;
     color: #ffffff;
@@ -208,7 +210,8 @@ export const RECEIPT_PRINT_CSS = `
     background: #f1f5f9;
     border: 1px solid #cbd5e1;
     border-radius: 2px;
-    font-size: 10px;
+    font-size: 11px;
+    font-weight: 600;
   }
 
   .kot-items-list {
@@ -218,7 +221,7 @@ export const RECEIPT_PRINT_CSS = `
   .kot-items-header {
     display: flex;
     justify-content: space-between;
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 800;
     border-bottom: 2px solid #000000;
     padding-bottom: 3px;
@@ -238,7 +241,7 @@ export const RECEIPT_PRINT_CSS = `
   }
 
   .kot-item-qty {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 900;
     min-width: 30px;
     line-height: 1;
@@ -249,13 +252,13 @@ export const RECEIPT_PRINT_CSS = `
   }
 
   .kot-item-name {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 800;
     line-height: 1.2;
   }
 
   .kot-item-note {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
     color: #b91c1c;
     margin-top: 2px;

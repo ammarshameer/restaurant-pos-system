@@ -14,6 +14,8 @@ export interface BusinessSettings {
   updatedAt: string;
   themePalette?: string | null;
   themeMode?: string | null;
+  /** Address managed in Owner Profile and printed on customer receipts. */
+  ownerAddress?: string | null;
 }
 
 export interface BusinessBranding {
@@ -26,6 +28,7 @@ export interface BusinessBranding {
   timezone: string;
   themePalette?: string | null;
   themeMode?: string | null;
+  ownerAddress?: string | null;
 }
 
 export const settingsApi = {

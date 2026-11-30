@@ -1,12 +1,9 @@
 import React from 'react';
 import { formatPKR } from '../../utils/format';
 import type { ReceiptData } from '../../types/receipt.types';
-import { getCachedReceiptBranding } from '../../lib/receiptBranding';
+import { getReceiptBranding } from '../../lib/receiptBranding';
 
 export type ReceiptPrintMode = 'BOTH' | 'CUSTOMER' | 'KITCHEN';
-
-/** Name printed as the shop title on every slip. */
-export const RECEIPT_RESTAURANT_NAME = 'Dimlight Cafe';
 interface ReceiptSlipProps {
   receiptData: ReceiptData;
 }
@@ -25,11 +22,11 @@ export function getOrderNumber(receiptData: ReceiptData): string {
 
 export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
   const formattedDate = formatReceiptDate(receiptData.date);
-  const cachedRestaurant = getCachedReceiptBranding();
-  const restaurantName = receiptData.restaurant?.name || cachedRestaurant?.name || 'Restaurant';
-  const restaurantAddress = receiptData.restaurant?.address || cachedRestaurant?.address || '';
-  const restaurantPhone = receiptData.restaurant?.phone || cachedRestaurant?.phone || '';
-  const restaurantLogo = receiptData.restaurant?.logoUrl || cachedRestaurant?.logoUrl;
+  const branding = getReceiptBranding(receiptData.restaurant);
+  const restaurantName = branding.name;
+  const restaurantAddress = branding.address;
+  const restaurantPhone = branding.phone;
+  const restaurantLogo = branding.logoUrl;
   const orderNumStr = getOrderNumber(receiptData);
   const typeDisplay = receiptData.orderType || 'Dine In';
 
@@ -45,30 +42,34 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
           />
         )}
         <div className="receipt-restaurant-name">{restaurantName}</div>
-        {restaurantAddress && <div style={{ fontSize: '11px', color: '#444' }}>{restaurantAddress}</div>}
-        {restaurantPhone && <div style={{ fontSize: '11px', color: '#444' }}>Tel: {restaurantPhone}</div>}
+        {restaurantAddress && (
+          <div style={{ fontSize: '12px', fontWeight: 600, color: '#333' }}>{restaurantAddress}</div>
+        )}
+        {restaurantPhone && (
+          <div style={{ fontSize: '12px', fontWeight: 600, color: '#333' }}>Tel: {restaurantPhone}</div>
+        )}
       </div>
 
       <hr className="receipt-divider" />
 
-      <div className="receipt-row" style={{ fontSize: '11px', fontWeight: 600 }}>
+      <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 700 }}>
         <span>Order #: {orderNumStr}</span>
         <span>{formattedDate}</span>
       </div>
-      <div className="receipt-row" style={{ fontSize: '11px', fontWeight: 700 }}>
+      <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 700 }}>
         <span>TYPE: {typeDisplay.toUpperCase()}</span>
         <span>Cashier: {receiptData.server || 'Cashier'}</span>
       </div>
       {(receiptData.customerName || receiptData.customerPhone) && (
         <div style={{ marginTop: '3px' }}>
           {receiptData.customerName && (
-            <div className="receipt-row" style={{ fontSize: '11px' }}>
+            <div className="receipt-row" style={{ fontSize: '12px', fontWeight: 600 }}>
               <span>Customer Name</span>
               <span style={{ fontWeight: 700 }}>{receiptData.customerName}</span>
             </div>
           )}
           {receiptData.customerPhone && (
-            <div className="receipt-row" style={{ fontSize: '11px' }}>
+            <div className="receipt-row" style={{ fontSize: '12px', fontWeight: 600 }}>
               <span>Mobile No.</span>
               <span style={{ fontWeight: 700 }}>{receiptData.customerPhone}</span>
             </div>
@@ -78,7 +79,8 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       {receiptData.notes && (
         <div
           style={{
-            fontSize: '10px',
+            fontSize: '11px',
+            fontWeight: 600,
             color: '#333',
             marginTop: '3px',
             background: '#f1f5f9',
@@ -96,8 +98,8 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       <div
         className="receipt-row"
         style={{
-          fontSize: '11px',
-          fontWeight: 700,
+          fontSize: '12px',
+          fontWeight: 800,
           borderBottom: '1px solid #ddd',
           paddingBottom: '4px',
           marginBottom: '6px',
@@ -115,20 +117,21 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
           return (
             <div key={idx} style={{ marginBottom: '8px' }}>
               <div className="receipt-row" style={{ alignItems: 'flex-start' }}>
-                <span style={{ flex: 2, fontWeight: 600, fontSize: '12px' }}>
+                <span style={{ flex: 2, fontWeight: 700, fontSize: '13px' }}>
                   {item.quantity}x {item.name}
                 </span>
-                <span style={{ flex: 1, textAlign: 'right', fontSize: '11px', color: '#555' }}>
+                <span style={{ flex: 1, textAlign: 'right', fontSize: '12px', fontWeight: 600, color: '#444' }}>
                   {formatPKR(item.unitPrice)}
                 </span>
-                <span style={{ flex: 1.2, textAlign: 'right', fontWeight: 700, fontSize: '12px' }}>
+                <span style={{ flex: 1.2, textAlign: 'right', fontWeight: 800, fontSize: '13px' }}>
                   {formatPKR(itemTotal)}
                 </span>
               </div>
               {item.dealComponents && item.dealComponents.length > 0 && (
                 <div
                   style={{
-                    fontSize: '10.5px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
                     color: '#444',
                     paddingLeft: '14px',
                     marginTop: '2px',
@@ -143,8 +146,9 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
               {item.notes && (
                 <div
                   style={{
-                    fontSize: '10px',
-                    color: '#666',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: '#555',
                     fontStyle: 'italic',
                     paddingLeft: '12px',
                     marginTop: '2px',
@@ -161,27 +165,27 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       <hr className="receipt-divider" />
 
       {/* Financial Summary */}
-      <div className="receipt-row" style={{ fontSize: '12px' }}>
+      <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
         <span>Subtotal</span>
         <span style={{ fontWeight: 600 }}>{formatPKR(receiptData.subtotal)}</span>
       </div>
 
       {receiptData.discountAmount !== undefined && receiptData.discountAmount > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>Discount {receiptData.discountPercent ? `(${receiptData.discountPercent}%)` : ''}</span>
           <span style={{ fontWeight: 600 }}>-{formatPKR(receiptData.discountAmount)}</span>
         </div>
       )}
 
       {receiptData.tax !== undefined && receiptData.tax > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>Tax {receiptData.taxRate ? `(${receiptData.taxRate}%)` : ''}</span>
           <span style={{ fontWeight: 600 }}>{formatPKR(receiptData.tax)}</span>
         </div>
       )}
 
       {receiptData.serviceCharge !== undefined && receiptData.serviceCharge > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>
             Service Charges
             {receiptData.serviceChargeRate ? ` (${receiptData.serviceChargeRate}%)` : ''}
@@ -191,14 +195,14 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       )}
 
       {receiptData.deliveryCharge !== undefined && receiptData.deliveryCharge > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>Delivery Charges</span>
           <span style={{ fontWeight: 600 }}>{formatPKR(receiptData.deliveryCharge)}</span>
         </div>
       )}
 
       {receiptData.tipAmount !== undefined && receiptData.tipAmount > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>Tip</span>
           <span style={{ fontWeight: 600 }}>{formatPKR(receiptData.tipAmount)}</span>
         </div>
@@ -219,7 +223,7 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
           borderRadius: '4px',
           textAlign: 'center',
           fontWeight: 800,
-          fontSize: '12px',
+          fontSize: '13px',
           letterSpacing: '0.5px',
           background:
             (!receiptData.amountDue || receiptData.amountDue <= 0.01) &&
@@ -254,40 +258,40 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
           : '⚠️ UNPAID'}
       </div>
 
-      <div className="receipt-row" style={{ marginTop: '8px', fontSize: '12px' }}>
+      <div className="receipt-row" style={{ marginTop: '8px', fontSize: '13px', fontWeight: 600 }}>
         <span>Payment Method</span>
         <span style={{ fontWeight: 700 }}>{receiptData.paymentMethod || 'CASH'}</span>
       </div>
 
       {receiptData.totalPaid !== undefined && receiptData.totalPaid > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 600 }}>
           <span>Amount Paid</span>
           <span>{formatPKR(receiptData.totalPaid)}</span>
         </div>
       )}
 
       {receiptData.amountDue !== undefined && receiptData.amountDue > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px', fontWeight: 800, color: '#dc2626' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 800, color: '#dc2626' }}>
           <span>Remaining Balance Due</span>
           <span>{formatPKR(receiptData.amountDue)}</span>
         </div>
       )}
 
       {receiptData.balanceDue !== undefined && receiptData.balanceDue > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px', fontWeight: 700 }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 700 }}>
           <span>Total Customer Udhaar</span>
           <span>{formatPKR(receiptData.balanceDue)}</span>
         </div>
       )}
 
       {receiptData.settledToCredit && (
-        <div className="receipt-row" style={{ fontSize: '11px', fontStyle: 'italic', color: '#4b5563' }}>
+        <div className="receipt-row" style={{ fontSize: '12px', fontStyle: 'italic', color: '#4b5563' }}>
           <span>* Balance settled to Customer Credit / Udhaar</span>
         </div>
       )}
 
       {receiptData.change !== undefined && receiptData.change > 0 && (
-        <div className="receipt-row" style={{ fontSize: '12px', fontWeight: 700, color: '#000' }}>
+        <div className="receipt-row" style={{ fontSize: '13px', fontWeight: 700, color: '#000' }}>
           <span>Change Returned</span>
           <span>{formatPKR(receiptData.change)}</span>
         </div>
@@ -298,7 +302,7 @@ export const CustomerSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       <div className="receipt-footer">
         <div style={{ fontWeight: 700 }}>Thank you for ordering with us!</div>
         <div>Please visit again soon.</div>
-        <div style={{ marginTop: '6px', fontSize: '9px', letterSpacing: '0.1em' }}>
+        <div style={{ marginTop: '6px', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em' }}>
           *** OFFICIAL CUSTOMER RECEIPT ***
         </div>
       </div>
@@ -374,7 +378,8 @@ export const KitchenSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
               {item.dealComponents && item.dealComponents.length > 0 && (
                 <div
                   style={{
-                    fontSize: '11px',
+                    fontSize: '12px',
+                    fontWeight: 600,
                     color: '#475569',
                     marginLeft: '4px',
                     marginTop: '2px',
@@ -395,10 +400,10 @@ export const KitchenSlip: React.FC<ReceiptSlipProps> = ({ receiptData }) => {
       <hr className="kot-divider" />
 
       <div className="kot-footer">
-        <div style={{ fontSize: '13px', fontWeight: 800 }}>
+        <div style={{ fontSize: '14px', fontWeight: 900 }}>
           TOTAL ITEMS: {receiptData.items.reduce((s, i) => s + i.quantity, 0)}
         </div>
-        <div style={{ fontSize: '10px', marginTop: '4px', letterSpacing: '0.08em' }}>
+        <div style={{ fontSize: '11px', fontWeight: 700, marginTop: '4px', letterSpacing: '0.08em' }}>
           *** END OF KITCHEN TICKET ***
         </div>
       </div>
