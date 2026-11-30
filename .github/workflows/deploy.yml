@@ -65,13 +65,6 @@ jobs:
             fi
             export PATH="$(dirname "$NODE_INTERPRETER"):${PATH}"
 
-            # Use the same environment for builds, PM2 and the health check.
-            set -a
-            # shellcheck disable=SC1090
-            source "$APP_DIR/apps/backend/.env"
-            set +a
-            export PORT="$HEALTH_PORT"
-
             # Backup/restore/baseline scripts need native PG 16 client tools
             # (piped restore and -f SQL files do not work through docker exec).
             sudo rm -f /usr/local/bin/pg_dump /usr/local/bin/psql
@@ -126,6 +119,15 @@ jobs:
 
             echo "==> Restarting PM2 process"
             cd "$APP_DIR/apps/backend"
+
+            # Load runtime secrets only after builds; NODE_ENV=production would
+            # otherwise make npm ci skip the TypeScript dev dependency.
+            set -a
+            # shellcheck disable=SC1090
+            source "$APP_DIR/apps/backend/.env"
+            set +a
+            export PORT="$HEALTH_PORT"
+
             if "$PM2_BIN" describe restaurant-pos >/dev/null 2>&1; then
               "$PM2_BIN" delete restaurant-pos >/dev/null 2>&1 || true
             fi
