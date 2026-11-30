@@ -46,11 +46,31 @@ jobs:
             PM2_BIN="${PM2_BIN:-${{ vars.PM2_BIN }}}"
             HEALTH_PORT="${HEALTH_PORT:-${{ vars.HEALTH_PORT || '3000' }}}"
 
-            if [[ -z "$NODE_BIN_DIR" || -z "$PM2_BIN" ]]; then
-              echo "Set repository variables NODE_BIN_DIR and PM2_BIN (or a DEPLOY_ENV_FILE)." >&2
+            if [[ -z "$PM2_BIN" || ! -x "$PM2_BIN" ]]; then
+              echo "PM2_BIN is missing or not executable: $PM2_BIN" >&2
               exit 1
             fi
-            export PATH="${NODE_BIN_DIR}:$(dirname "$PM2_BIN"):${PATH}"
+
+            # Prefer NODE_BIN_DIR only when it actually exists. The saved PM2
+            # process may otherwise point at a removed Node installation.
+            PM2_NODE_DIR="$(dirname "$PM2_BIN")"
+            if [[ -n "$NODE_BIN_DIR" && -x "$NODE_BIN_DIR/node" ]]; then
+              NODE_INTERPRETER="$NODE_BIN_DIR/node"
+            elif [[ -x "$PM2_NODE_DIR/node" ]]; then
+              NODE_INTERPRETER="$PM2_NODE_DIR/node"
+              NODE_BIN_DIR="$PM2_NODE_DIR"
+            else
+              echo "No usable Node binary found. Checked $NODE_BIN_DIR/node and $PM2_NODE_DIR/node" >&2
+              exit 1
+            fi
+            export PATH="$(dirname "$NODE_INTERPRETER"):${PATH}"
+
+            # Use the same environment for builds, PM2 and the health check.
+            set -a
+            # shellcheck disable=SC1090
+            source "$APP_DIR/apps/backend/.env"
+            set +a
+            export PORT="$HEALTH_PORT"
 
             # Backup/restore/baseline scripts need native PG 16 client tools
             # (piped restore and -f SQL files do not work through docker exec).
@@ -105,13 +125,13 @@ jobs:
             bash "$APP_DIR/deploy/configure-caddy.sh"
 
             echo "==> Restarting PM2 process"
+            cd "$APP_DIR/apps/backend"
             if "$PM2_BIN" describe restaurant-pos >/dev/null 2>&1; then
-              "$PM2_BIN" restart restaurant-pos --update-env
-            else
-              cd "$APP_DIR/apps/backend"
-              "$PM2_BIN" start dist/index.js --name restaurant-pos \
-                --interpreter "${NODE_BIN_DIR}/node"
+              "$PM2_BIN" delete restaurant-pos >/dev/null 2>&1 || true
             fi
+            "$PM2_BIN" start dist/index.js --name restaurant-pos \
+              --interpreter "$NODE_INTERPRETER" \
+              --cwd "$APP_DIR/apps/backend"
             "$PM2_BIN" save
 
             echo "==> Health check on port $HEALTH_PORT"
