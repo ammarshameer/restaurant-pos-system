@@ -22,6 +22,7 @@ on:
           - clean-git
           - configure-web
           - inspect-web
+          - inspect-pm2
           - verify
 
 jobs:
@@ -261,6 +262,50 @@ jobs:
                 cd "$APP_DIR"
                 git checkout -- apps/frontend/yarn.lock
                 git status -sb | head -3
+                ;;
+
+              inspect-pm2)
+                PM2_BIN="${PM2_BIN:-/home/mujeeb/.nvm/versions/node/v24.15.0/bin/pm2}"
+                NODE_BIN_DIR="${NODE_BIN_DIR:-/home/mujeeb/.nvm/versions/node/v20.20.2/bin}"
+                export PATH="${NODE_BIN_DIR}:$(dirname "$PM2_BIN"):${PATH}"
+                echo "==> PM2 process list"
+                "$PM2_BIN" list
+                echo "==> PM2 restaurant-pos details"
+                "$PM2_BIN" jlist | "${NODE_BIN_DIR}/node" -e '
+                  let input = "";
+                  process.stdin.on("data", (chunk) => input += chunk);
+                  process.stdin.on("end", () => {
+                    const proc = JSON.parse(input).find((item) => item.name === "restaurant-pos");
+                    if (!proc) {
+                      console.log("restaurant-pos not found in PM2");
+                      return;
+                    }
+                    const env = proc.pm2_env && proc.pm2_env.env ? proc.pm2_env.env : {};
+                    console.log(JSON.stringify({
+                      pid: proc.pid,
+                      status: proc.pm2_env && proc.pm2_env.status,
+                      restarts: proc.pm2_env && proc.pm2_env.restart_time,
+                      script: proc.pm2_env && proc.pm2_env.script,
+                      cwd: proc.pm2_env && proc.pm2_env.cwd,
+                      interpreter: env.NODE_INTERPRETER || process.execPath,
+                      nodeVersion: proc.pm2_env && proc.pm2_env.node_version,
+                      selectedEnv: {
+                        NODE_ENV: env.NODE_ENV,
+                        PORT: env.PORT,
+                        FRONTEND_URL: env.FRONTEND_URL,
+                      },
+                    }, null, 2));
+                  });
+                '
+                echo "==> PM2 recent logs"
+                "$PM2_BIN" logs restaurant-pos --nostream --lines 120 || true
+                echo "==> Backend .env selected values"
+                grep -E '^(NODE_ENV|PORT|FRONTEND_URL)=' "$BACKEND/.env" || true
+                echo "==> Listening ports"
+                ss -ltnp | grep -E ':(3000|3146)' || true
+                echo "==> Direct startup test (15s)"
+                cd "$BACKEND"
+                timeout 15s "${NODE_BIN_DIR}/node" dist/index.js 2>&1 | head -100 || true
                 ;;
 
               verify)
