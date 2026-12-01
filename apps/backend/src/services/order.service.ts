@@ -617,6 +617,8 @@ export class OrderService {
       orderType?: string;
       paymentStatus?: string;
       status?: string;
+      startDate?: string;
+      endDate?: string;
     }
   ) {
     if (!restaurantId || !restaurantId.trim()) {
@@ -657,6 +659,21 @@ export class OrderService {
       whereClause.status = options.status;
     }
 
+    if (options?.startDate || options?.endDate) {
+      const createdAtFilter: { gte?: Date; lte?: Date } = {};
+      if (options.startDate) {
+        const start = new Date(options.startDate);
+        if (!isNaN(start.getTime())) createdAtFilter.gte = start;
+      }
+      if (options.endDate) {
+        const end = new Date(options.endDate);
+        if (!isNaN(end.getTime())) createdAtFilter.lte = end;
+      }
+      if (createdAtFilter.gte || createdAtFilter.lte) {
+        whereClause.createdAt = createdAtFilter;
+      }
+    }
+
     if (options?.search && options.search.trim()) {
       const q = options.search.trim();
       const orderNum = parseInt(q, 10);
@@ -670,7 +687,7 @@ export class OrderService {
       ];
     }
 
-    const [totalCount, orders] = await Promise.all([
+    const [totalCount, orders, deliveryAgg, deliveryOrdersCount] = await Promise.all([
       prisma.order.count({ where: whereClause }),
       prisma.order.findMany({
         where: whereClause,
@@ -702,9 +719,20 @@ export class OrderService {
         },
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.order.aggregate({
+        where: whereClause,
+        _sum: { deliveryCharge: true },
+      }),
+      prisma.order.count({
+        where: {
+          ...whereClause,
+          deliveryCharge: { gt: 0 },
+        },
+      }),
     ]);
 
     const hasMore = page * limit < totalCount;
+    const totalDeliveryCharges = Number((deliveryAgg._sum.deliveryCharge || 0).toFixed(2));
 
     return {
       data: orders,
@@ -712,6 +740,8 @@ export class OrderService {
       limit,
       totalCount,
       hasMore,
+      totalDeliveryCharges,
+      deliveryOrdersCount,
     };
   }
 

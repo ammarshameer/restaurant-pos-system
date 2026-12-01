@@ -52,6 +52,8 @@ router.get('/', requirePermission('orders.view'), async (req: AuthRequest, res: 
     const orderType = req.query.orderType as string;
     const paymentStatus = req.query.paymentStatus as string;
     const status = req.query.status as string;
+    const startDate = req.query.startDate as string;
+    const endDate = req.query.endDate as string;
 
     const result = await orderService.getAllOrdersByRestaurant(restaurantId, {
       page,
@@ -60,6 +62,8 @@ router.get('/', requirePermission('orders.view'), async (req: AuthRequest, res: 
       orderType,
       paymentStatus,
       status,
+      startDate,
+      endDate,
     });
     res.json(result);
   } catch (error) {
@@ -77,6 +81,8 @@ router.get('/restaurant/:restaurantId', requirePermission('orders.view'), async 
     const orderType = req.query.orderType as string;
     const paymentStatus = req.query.paymentStatus as string;
     const status = req.query.status as string;
+    const startDate = req.query.startDate as string;
+    const endDate = req.query.endDate as string;
 
     const result = await orderService.getAllOrdersByRestaurant(restaurantId, {
       page,
@@ -85,6 +91,8 @@ router.get('/restaurant/:restaurantId', requirePermission('orders.view'), async 
       orderType,
       paymentStatus,
       status,
+      startDate,
+      endDate,
     });
     res.json(result);
   } catch (error) {

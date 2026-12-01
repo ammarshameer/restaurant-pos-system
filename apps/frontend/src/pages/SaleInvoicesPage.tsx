@@ -13,6 +13,14 @@ import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken } from '../lib/session';
 
+type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
+
+function toInputDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+}
+
 function getPaidAmount(order: Order): number {
   return Math.max(0, Number(order.totalPaid || 0));
 }
@@ -33,6 +41,8 @@ export const SaleInvoicesPage: React.FC = () => {
   const dispatch = useDispatch();
   const queryClient = useQueryClient();
   const menuItems = useSelector((state: RootState) => state.menu.items);
+  const authUser = useSelector((state: RootState) => state.auth.user);
+  const canViewDeliveryCharges = Boolean(authUser?.features?.includes('delivery_charges'));
   const canUpdateOrders = usePermission('orders.update');
   const canCancelOrders = usePermission('orders.cancel');
   const canApplyDiscount = usePermission('orders.discount');
@@ -40,6 +50,41 @@ export const SaleInvoicesPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderType, setSelectedOrderType] = useState<'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY'>('ALL');
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID'>('ALL');
+  const [dateRange, setDateRange] = useState<InvoiceDateRange>('all');
+  const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
+
+  const dateRangeBounds = useMemo(() => {
+    if (dateRange === 'all') return null;
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    if (dateRange === 'today') return { start: startOfToday, end: endOfToday };
+    if (dateRange === 'yesterday') {
+      return {
+        start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0),
+        end: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999),
+      };
+    }
+    if (dateRange === 'week') {
+      return {
+        start: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000),
+        end: endOfToday,
+      };
+    }
+    if (dateRange === 'custom') {
+      const parsed = new Date(`${selectedDate}T00:00:00`);
+      const base = Number.isNaN(parsed.getTime()) ? now : parsed;
+      return {
+        start: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, 0, 0, 0),
+        end: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 23, 59, 59, 999),
+      };
+    }
+    return {
+      start: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0),
+      end: endOfToday,
+    };
+  }, [dateRange, selectedDate]);
 
   // Receipt Modal State
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -77,7 +122,7 @@ export const SaleInvoicesPage: React.FC = () => {
     isFetchingNextPage,
     isLoading,
   } = useInfiniteQuery({
-    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery],
+    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate],
     queryFn: ({ pageParam = 1 }) =>
       orderApi.getOrdersPaginated({
         page: pageParam,
@@ -85,6 +130,8 @@ export const SaleInvoicesPage: React.FC = () => {
         orderType: selectedOrderType !== 'ALL' ? selectedOrderType : undefined,
         paymentStatus: selectedPaymentStatus !== 'ALL' ? selectedPaymentStatus : undefined,
         search: searchQuery.trim() || undefined,
+        startDate: dateRangeBounds?.start.toISOString(),
+        endDate: dateRangeBounds?.end.toISOString(),
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
@@ -166,6 +213,11 @@ export const SaleInvoicesPage: React.FC = () => {
   const unpaidRevenue = orders
     .filter((o) => !o.settledToCredit)
     .reduce((sum, o) => sum + getDueAmount(o), 0);
+
+  const fallbackDeliveryCharges = orders.reduce((sum, o) => sum + Number(o.deliveryCharge || 0), 0);
+  const fallbackDeliveryOrdersCount = orders.filter((o) => Number(o.deliveryCharge || 0) > 0).length;
+  const totalDeliveryCharges = data?.pages[0]?.totalDeliveryCharges ?? fallbackDeliveryCharges;
+  const deliveryOrdersCount = data?.pages[0]?.deliveryOrdersCount ?? fallbackDeliveryOrdersCount;
 
   const handleOpenReceipt = (order: Order) => {
     const isDineIn = order.orderType === 'DINE_IN';
@@ -640,6 +692,18 @@ export const SaleInvoicesPage: React.FC = () => {
             <div className="stat-label">Udhaar ({udhaarOrders.length}) • Due: {formatPKR(unpaidRevenue)}</div>
           </div>
         </div>
+
+        {canViewDeliveryCharges && (
+          <div className="stat-card">
+            <div className="stat-icon" style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#f59e0b' }}>
+              🛵
+            </div>
+            <div>
+              <div className="stat-val" style={{ color: '#f59e0b' }}>{formatPKR(totalDeliveryCharges)}</div>
+              <div className="stat-label">Delivery Charges ({deliveryOrdersCount} orders)</div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Filter and Search Bar */}
@@ -655,7 +719,7 @@ export const SaleInvoicesPage: React.FC = () => {
           gap: '14px',
         }}
       >
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
           <input
             type="text"
             className="form-input"
@@ -664,6 +728,57 @@ export const SaleInvoicesPage: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{ flex: 1, minWidth: '280px' }}
           />
+        </div>
+
+        {/* Date Filter */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Date:</span>
+          {([
+            { id: 'all', label: 'All Dates' },
+            { id: 'today', label: 'Today' },
+            { id: 'yesterday', label: 'Yesterday' },
+            { id: 'week', label: 'Last 7 Days' },
+            { id: 'month', label: 'This Month' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`btn btn-sm ${dateRange === tab.id ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setDateRange(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: dateRange === 'custom' ? 'var(--bg-elevated)' : 'var(--bg-secondary)',
+              border: `1px solid ${dateRange === 'custom' ? 'var(--primary)' : 'var(--border-color)'}`,
+              borderRadius: 'var(--radius-md)',
+              padding: '4px 10px',
+              fontSize: '12px',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span>📅 Pick a date</span>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                setSelectedDate(e.target.value);
+                setDateRange('custom');
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                outline: 'none',
+              }}
+            />
+          </label>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
