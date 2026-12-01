@@ -4,7 +4,7 @@ import { FeatureKey, FEATURES } from '../permissions';
 const prisma = new PrismaClient();
 
 export const MODULE_PRESETS = {
-  starter: ['pos', 'tables', 'orders', 'payments', 'invoices', 'menu', 'kitchen', 'settings'] as FeatureKey[],
+  starter: ['pos', 'tables', 'orders', 'payments', 'invoices', 'menu', 'kitchen', 'analytics', 'settings'] as FeatureKey[],
   standard: [
     'pos',
     'tables',
@@ -20,6 +20,7 @@ export const MODULE_PRESETS = {
     'inventory',
     'employees',
     'roles',
+    'analytics',
   ] as FeatureKey[],
   full: [
     'pos',

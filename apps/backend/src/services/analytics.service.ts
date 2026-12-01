@@ -3,7 +3,12 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 export class AnalyticsService {
-  async getSalesAnalytics(restaurantId: string, startDate: Date, endDate: Date) {
+  async getSalesAnalytics(
+    restaurantId: string,
+    startDate: Date,
+    endDate: Date,
+    tzOffsetMinutes = 0
+  ) {
     if (!restaurantId || !restaurantId.trim()) {
       throw new Error('restaurantId is required');
     }
@@ -62,6 +67,17 @@ export class AnalyticsService {
     let dealRevenue = 0;
     let standaloneRevenue = 0;
     const sourceTotals: Record<string, { orders: number; revenue: number }> = {};
+    const orderTypeTotals: Record<'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY', { orders: number; revenue: number }> = {
+      DINE_IN: { orders: 0, revenue: 0 },
+      TAKE_AWAY: { orders: 0, revenue: 0 },
+      DELIVERY: { orders: 0, revenue: 0 },
+    };
+    const hours = ['11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00'];
+    const hourlyBuckets: Record<string, { revenue: number; orders: number }> = {};
+    hours.forEach((h) => {
+      hourlyBuckets[h] = { revenue: 0, orders: 0 };
+    });
+    const offsetMs = Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes * 60000 : 0;
 
     orders.forEach((order) => {
       const source = order.source === 'WEBSITE' ? 'WEBSITE' : 'POS';
@@ -70,6 +86,18 @@ export class AnalyticsService {
       if (!sourceTotals[source]) sourceTotals[source] = { orders: 0, revenue: 0 };
       sourceTotals[source].orders += 1;
       sourceTotals[source].revenue += orderRevenue;
+
+      const normalizedType =
+        order.orderType === 'TAKE_AWAY' || order.orderType === 'DELIVERY' ? order.orderType : 'DINE_IN';
+      orderTypeTotals[normalizedType].orders += 1;
+      orderTypeTotals[normalizedType].revenue += orderRevenue;
+
+      const localHour = new Date(order.createdAt.getTime() - offsetMs).getUTCHours();
+      const hourKey = `${localHour.toString().padStart(2, '0')}:00`;
+      if (hourlyBuckets[hourKey]) {
+        hourlyBuckets[hourKey].revenue += orderRevenue;
+        hourlyBuckets[hourKey].orders += 1;
+      }
 
       order.items.forEach((item) => {
         const itemQty = Number(item.quantity) || 1;
@@ -85,6 +113,12 @@ export class AnalyticsService {
           standaloneRevenue += rev;
         }
       });
+    });
+
+    const formatTypeStat = (t: { orders: number; revenue: number }) => ({
+      orderCount: t.orders,
+      revenue: +t.revenue.toFixed(2),
+      avgTicket: t.orders > 0 ? +(t.revenue / t.orders).toFixed(2) : 0,
     });
 
     return {
@@ -106,6 +140,16 @@ export class AnalyticsService {
           revenue: +(sourceTotals.WEBSITE?.revenue || 0).toFixed(2),
         },
       },
+      orderTypeBreakdown: {
+        DINE_IN: formatTypeStat(orderTypeTotals.DINE_IN),
+        TAKE_AWAY: formatTypeStat(orderTypeTotals.TAKE_AWAY),
+        DELIVERY: formatTypeStat(orderTypeTotals.DELIVERY),
+      },
+      hourlySales: hours.map((hour) => ({
+        hour,
+        revenue: +hourlyBuckets[hour].revenue.toFixed(2),
+        orders: hourlyBuckets[hour].orders,
+      })),
     };
   }
 

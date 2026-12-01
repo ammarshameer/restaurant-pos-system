@@ -24,10 +24,12 @@ router.get(['/sales', '/sales/:restaurantId'], async (req: AuthRequest, res, nex
   try {
     const restaurantId = getAuthenticatedRestaurantId(req);
     const { startDate, endDate } = parseDateRange(req.query);
+    const tzOffsetMinutes = req.query.tzOffsetMinutes !== undefined ? Number(req.query.tzOffsetMinutes) : 0;
     const analytics = await analyticsService.getSalesAnalytics(
       restaurantId,
       startDate,
-      endDate
+      endDate,
+      tzOffsetMinutes
     );
     res.json(analytics);
   } catch (error) {

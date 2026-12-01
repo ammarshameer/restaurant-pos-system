@@ -20,7 +20,7 @@ import { FEATURES, FeatureKey } from '../types/permissions';
 const REQUIRED_MODULE_KEYS = ['pos', 'orders', 'payments', 'settings'];
 
 const PRESET_MODULES: Record<'starter' | 'standard' | 'full', string[]> = {
-  starter: ['pos', 'tables', 'orders', 'payments', 'invoices', 'menu', 'kitchen', 'settings'],
+  starter: ['pos', 'tables', 'orders', 'payments', 'invoices', 'menu', 'kitchen', 'analytics', 'settings'],
   standard: [
     'pos',
     'tables',
@@ -36,6 +36,7 @@ const PRESET_MODULES: Record<'starter' | 'standard' | 'full', string[]> = {
     'inventory',
     'employees',
     'roles',
+    'analytics',
   ],
   full: [
     'pos',

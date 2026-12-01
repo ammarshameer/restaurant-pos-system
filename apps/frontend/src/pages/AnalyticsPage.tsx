@@ -125,16 +125,35 @@ export const AnalyticsPage: React.FC = () => {
     });
   }, [orders, dateRangeBounds]);
 
-  // KPI Calculations
-  const totalSales = useMemo(() => {
+  // Backend Sales Analytics (authoritative database aggregation across all orders in range)
+  const { data: salesAnalytics } = useQuery({
+    queryKey: ['analytics-sales-summary', dateRangeBounds.start.toISOString(), dateRangeBounds.end.toISOString()],
+    queryFn: () => analyticsApi.getSalesAnalytics(dateRangeBounds.start, dateRangeBounds.end),
+  });
+
+  // KPI Calculations (prefer authoritative backend aggregation; fallback to Redux orders)
+  const fallbackTotalSales = useMemo(() => {
     return filteredOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
   }, [filteredOrders]);
 
-  const totalOrders = filteredOrders.length;
-  const avgOrderValue = totalOrders > 0 ? +(totalSales / totalOrders).toFixed(2) : 0;
+  const totalSales = salesAnalytics ? salesAnalytics.totalRevenue : fallbackTotalSales;
+  const totalOrders = salesAnalytics ? salesAnalytics.totalOrders : filteredOrders.length;
+  const avgOrderValue = salesAnalytics
+    ? salesAnalytics.averageOrderValue
+    : totalOrders > 0
+      ? +(fallbackTotalSales / totalOrders).toFixed(2)
+      : 0;
 
   // Sales split by source channel (POS terminal vs Website / WhatsApp orders)
   const salesBySource = useMemo(() => {
+    if (salesAnalytics?.salesBySource) {
+      return {
+        posOrders: salesAnalytics.salesBySource.POS?.orders ?? 0,
+        posRevenue: salesAnalytics.salesBySource.POS?.revenue ?? 0,
+        webOrders: salesAnalytics.salesBySource.WEBSITE?.orders ?? 0,
+        webRevenue: salesAnalytics.salesBySource.WEBSITE?.revenue ?? 0,
+      };
+    }
     let posOrders = 0; let posRevenue = 0;
     let webOrders = 0; let webRevenue = 0;
     filteredOrders.forEach((o: any) => {
@@ -143,10 +162,18 @@ export const AnalyticsPage: React.FC = () => {
       else { posOrders++; posRevenue += Number(o.total) || 0; }
     });
     return { posOrders, posRevenue, webOrders, webRevenue };
-  }, [filteredOrders]);
+  }, [salesAnalytics, filteredOrders]);
 
   // Commercial Revenue Streams (Deals vs Standalone Menu Items)
   const { dealRevenue, standaloneRevenue, dealsCount, standaloneCount } = useMemo(() => {
+    if (salesAnalytics) {
+      return {
+        dealRevenue: salesAnalytics.dealRevenue ?? 0,
+        standaloneRevenue: salesAnalytics.standaloneRevenue ?? 0,
+        dealsCount: salesAnalytics.dealsSold ?? 0,
+        standaloneCount: salesAnalytics.standaloneItemsSold ?? 0,
+      };
+    }
     let dRev = 0;
     let sRev = 0;
     let dCount = 0;
@@ -178,7 +205,7 @@ export const AnalyticsPage: React.FC = () => {
       dealsCount: dCount,
       standaloneCount: sCount,
     };
-  }, [filteredOrders, deals]);
+  }, [salesAnalytics, filteredOrders, deals]);
 
   const authUser = useSelector((state: RootState) => state.auth.user);
   const perms = authUser?.permissions || [];
@@ -240,8 +267,11 @@ export const AnalyticsPage: React.FC = () => {
       ? (matchedPayrollRun?.status ?? 'NO_RUN')
       : null;
 
-  // Hourly Sales & Rush Hour Throughput (computed dynamically from filtered orders)
+  // Hourly Sales & Rush Hour Throughput (prefer backend aggregation; fallback to filteredOrders)
   const hourlySalesData: HourlyData[] = useMemo(() => {
+    if (salesAnalytics?.hourlySales && salesAnalytics.hourlySales.length > 0) {
+      return salesAnalytics.hourlySales;
+    }
     const hours = ['11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00', '22:00'];
     const buckets: Record<string, { revenue: number; orders: number }> = {};
     hours.forEach((h) => {
@@ -262,7 +292,7 @@ export const AnalyticsPage: React.FC = () => {
       revenue: +buckets[hour].revenue.toFixed(2),
       orders: buckets[hour].orders,
     }));
-  }, [filteredOrders]);
+  }, [salesAnalytics, filteredOrders]);
 
   const maxHourlyRevenue = Math.max(...hourlySalesData.map((h) => h.revenue), 1);
 
@@ -475,6 +505,20 @@ export const AnalyticsPage: React.FC = () => {
       { typeKey: 'DELIVERY', type: 'Delivery', icon: '🛵', color: '#10b981' },
     ];
 
+    if (salesAnalytics?.orderTypeBreakdown) {
+      return configs.map(({ typeKey, type, icon, color }) => {
+        const stat = salesAnalytics.orderTypeBreakdown![typeKey];
+        return {
+          type,
+          icon,
+          orderCount: stat?.orderCount ?? 0,
+          revenue: stat?.revenue ?? 0,
+          avgTicket: stat?.avgTicket ?? 0,
+          color,
+        };
+      });
+    }
+
     return configs.map(({ typeKey, type, icon, color }) => {
       const matchedOrders = filteredOrders.filter((o) => o.orderType === typeKey);
       const revenue = matchedOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
@@ -488,7 +532,7 @@ export const AnalyticsPage: React.FC = () => {
         color,
       };
     });
-  }, [filteredOrders]);
+  }, [salesAnalytics, filteredOrders]);
 
   return (
     <div className="page-container">
@@ -610,18 +654,20 @@ export const AnalyticsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Card 5: Gross Profit */}
-        <div className="stat-card">
-          <div className="stat-icon" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399' }}>
-            📈
-          </div>
-          <div>
-            <div className="stat-val" style={{ color: (grossProfit ?? 0) >= 0 ? '#34d399' : '#f87171' }}>
-              {canViewCosting ? (grossProfit !== null ? formatPKR(grossProfit) : 'Loading...') : '🔒 Restricted'}
+        {/* Card 5: Gross Profit (only shown when Costing module is enabled for the business) */}
+        {costingModuleEnabled && (
+          <div className="stat-card">
+            <div className="stat-icon" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399' }}>
+              📈
             </div>
-            <div className="stat-label">Estimated Gross Profit</div>
+            <div>
+              <div className="stat-val" style={{ color: (grossProfit ?? 0) >= 0 ? '#34d399' : '#f87171' }}>
+                {canViewCosting ? (grossProfit !== null ? formatPKR(grossProfit) : 'Loading...') : '🔒 Restricted'}
+              </div>
+              <div className="stat-label">Estimated Gross Profit</div>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Financial Health Summary Bar with Revenue Stream Comparison */}
@@ -696,99 +742,105 @@ export const AnalyticsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 3: Food Cost */}
-          <div
-            className="metric-card"
-            style={{
-              borderTop: '4px solid #f87171',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>📦 Food Cost (COGS)</span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  background: 'rgba(248, 113, 113, 0.15)',
-                  color: '#f87171',
-                  padding: '2px 7px',
-                  borderRadius: '9999px',
-                  fontWeight: 800,
-                }}
-              >
-                COST
-              </span>
+          {/* Card 3: Food Cost (only shown when Costing module is enabled) */}
+          {costingModuleEnabled && (
+            <div
+              className="metric-card"
+              style={{
+                borderTop: '4px solid #f87171',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>📦 Food Cost (COGS)</span>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    background: 'rgba(248, 113, 113, 0.15)',
+                    color: '#f87171',
+                    padding: '2px 7px',
+                    borderRadius: '9999px',
+                    fontWeight: 800,
+                  }}
+                >
+                  COST
+                </span>
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 900, color: canViewCosting ? '#f87171' : 'var(--text-muted)', marginTop: '8px' }}>
+                {canViewCosting ? (foodCost !== null ? formatPKR(foodCost) : 'Loading...') : '🔒 Restricted'}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
+                {canViewCosting
+                  ? `${foodCostPercent !== null ? foodCostPercent : 0}% of gross sales`
+                  : 'Requires costing.view'}
+              </div>
             </div>
-            <div style={{ fontSize: '20px', fontWeight: 900, color: canViewCosting ? '#f87171' : 'var(--text-muted)', marginTop: '8px' }}>
-              {canViewCosting ? (foodCost !== null ? formatPKR(foodCost) : 'Loading...') : '🔒 Restricted'}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
-              {canViewCosting
-                ? `${foodCostPercent !== null ? foodCostPercent : 0}% of gross sales`
-                : 'Requires costing.view'}
-            </div>
-          </div>
+          )}
 
-          {/* Card 4: Gross Profit */}
-          <div
-            className="metric-card"
-            style={{
-              borderTop: '4px solid #34d399',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>📈 Gross Profit</span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  background: 'rgba(52, 211, 153, 0.15)',
-                  color: '#34d399',
-                  padding: '2px 7px',
-                  borderRadius: '9999px',
-                  fontWeight: 800,
-                }}
-              >
-                PROFIT
-              </span>
+          {/* Card 4: Gross Profit (only shown when Costing module is enabled) */}
+          {costingModuleEnabled && (
+            <div
+              className="metric-card"
+              style={{
+                borderTop: '4px solid #34d399',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>📈 Gross Profit</span>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    background: 'rgba(52, 211, 153, 0.15)',
+                    color: '#34d399',
+                    padding: '2px 7px',
+                    borderRadius: '9999px',
+                    fontWeight: 800,
+                  }}
+                >
+                  PROFIT
+                </span>
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 900, color: canViewCosting ? '#34d399' : 'var(--text-muted)', marginTop: '8px' }}>
+                {canViewCosting ? (grossProfit !== null ? formatPKR(grossProfit) : 'Loading...') : '🔒 Restricted'}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
+                {canViewCosting
+                  ? `${totalSales > 0 && grossProfit !== null ? ((grossProfit / totalSales) * 100).toFixed(1) : 0}% gross margin`
+                  : 'Requires costing.view'}
+              </div>
             </div>
-            <div style={{ fontSize: '20px', fontWeight: 900, color: canViewCosting ? '#34d399' : 'var(--text-muted)', marginTop: '8px' }}>
-              {canViewCosting ? (grossProfit !== null ? formatPKR(grossProfit) : 'Loading...') : '🔒 Restricted'}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
-              {canViewCosting
-                ? `${totalSales > 0 && grossProfit !== null ? ((grossProfit / totalSales) * 100).toFixed(1) : 0}% gross margin`
-                : 'Requires costing.view'}
-            </div>
-          </div>
+          )}
 
-          {/* Card 5: Real Payroll Labor Cost */}
-          <div
-            className="metric-card"
-            style={{
-              borderTop: '4px solid #a855f7',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>💼 Real Payroll Labor</span>
-              <span
-                style={{
-                  fontSize: '10px',
-                  background: 'rgba(168, 85, 247, 0.15)',
-                  color: '#c084fc',
-                  padding: '2px 7px',
-                  borderRadius: '9999px',
-                  fontWeight: 800,
-                }}
-              >
-                PAYROLL
-              </span>
+          {/* Card 5: Real Payroll Labor Cost (only shown when Payroll module is enabled) */}
+          {payrollModuleEnabled && (
+            <div
+              className="metric-card"
+              style={{
+                borderTop: '4px solid #a855f7',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)' }}>💼 Real Payroll Labor</span>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    background: 'rgba(168, 85, 247, 0.15)',
+                    color: '#c084fc',
+                    padding: '2px 7px',
+                    borderRadius: '9999px',
+                    fontWeight: 800,
+                  }}
+                >
+                  PAYROLL
+                </span>
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 900, color: canViewPayroll ? '#c084fc' : 'var(--text-muted)', marginTop: '8px' }}>
+                {canViewPayroll ? (realLaborCost !== null ? formatPKR(realLaborCost) : 'Loading...') : '🔒 Restricted'}
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
+                {canViewPayroll ? (payrollRunStatus ? `Run status: ${payrollRunStatus}` : 'Active monthly payroll') : 'Requires payroll.view'}
+              </div>
             </div>
-            <div style={{ fontSize: '20px', fontWeight: 900, color: canViewPayroll ? '#c084fc' : 'var(--text-muted)', marginTop: '8px' }}>
-              {canViewPayroll ? (realLaborCost !== null ? formatPKR(realLaborCost) : 'Loading...') : '🔒 Restricted'}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 500 }}>
-              {canViewPayroll ? (payrollRunStatus ? `Run status: ${payrollRunStatus}` : 'Active monthly payroll') : 'Requires payroll.view'}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Missing Cost Alert */}

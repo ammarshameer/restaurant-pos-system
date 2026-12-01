@@ -2,6 +2,12 @@ import { api } from '../lib/api';
 import { PaginatedResponse } from '../types/pagination';
 import { getCurrentRestaurantId } from '../lib/session';
 
+export interface OrderTypeStatSummary {
+  orderCount: number;
+  revenue: number;
+  avgTicket: number;
+}
+
 export interface SalesAnalyticsResponse {
   totalRevenue: number;
   totalOrders: number;
@@ -9,7 +15,19 @@ export interface SalesAnalyticsResponse {
   itemsSold: number;
   dealsSold?: number;
   standaloneItemsSold?: number;
-  orders: any[];
+  dealRevenue?: number;
+  standaloneRevenue?: number;
+  salesBySource?: {
+    POS: { orders: number; revenue: number };
+    WEBSITE: { orders: number; revenue: number };
+  };
+  orderTypeBreakdown?: {
+    DINE_IN: OrderTypeStatSummary;
+    TAKE_AWAY: OrderTypeStatSummary;
+    DELIVERY: OrderTypeStatSummary;
+  };
+  hourlySales?: HourlyRevenueItem[];
+  orders?: any[];
 }
 
 export interface ProductRevenueItem {
@@ -53,6 +71,7 @@ export const analyticsApi = {
     return api.get<SalesAnalyticsResponse>(endpoint, {
       startDate: new Date(startDate).toISOString(),
       endDate: new Date(endDate).toISOString(),
+      tzOffsetMinutes: new Date().getTimezoneOffset(),
     });
   },
 
