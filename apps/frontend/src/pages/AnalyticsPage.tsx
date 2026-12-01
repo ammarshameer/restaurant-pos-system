@@ -182,8 +182,13 @@ export const AnalyticsPage: React.FC = () => {
   const authUser = useSelector((state: RootState) => state.auth.user);
   const isOwner = Boolean(authUser?.isOwnerRole || authUser?.role === 'OWNER');
   const perms = authUser?.permissions || [];
-  const canViewCosting = isOwner || perms.includes('costing.view');
-  const canViewPayroll = isOwner || perms.includes('payroll.view');
+  // Backend enforces both permission AND the business's enabled-module flag
+  // (403 FEATURE_NOT_ENABLED when a module like costing is off), so the queries
+  // below must respect both to avoid guaranteed-failing requests.
+  const costingModuleEnabled = authUser?.features ? authUser.features.includes('costing') : true;
+  const payrollModuleEnabled = authUser?.features ? authUser.features.includes('payroll') : true;
+  const canViewCosting = (isOwner || perms.includes('costing.view')) && costingModuleEnabled;
+  const canViewPayroll = (isOwner || perms.includes('payroll.view')) && payrollModuleEnabled;
 
   const startDateStr = toInputDate(dateRangeBounds.start);
   const endDateStr = toInputDate(dateRangeBounds.end);
