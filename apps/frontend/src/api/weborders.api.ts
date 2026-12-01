@@ -78,7 +78,7 @@ export const webordersApi = {
   },
 
   listOrders: async (params?: { status?: string; limit?: number }): Promise<WebOrder[]> => {
-    return api.get('/weborders/orders', { params });
+    return api.get('/weborders/orders', params);
   },
 
   getOrder: async (id: string): Promise<WebOrder> => {

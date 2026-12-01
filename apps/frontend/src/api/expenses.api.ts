@@ -97,7 +97,7 @@ export const expensesApi = {
     search?: string;
     includeVoided?: boolean;
   }): Promise<ExpensesResponse> =>
-    api.get('/expenses', { params }),
+    api.get('/expenses', params),
 
   getExpenseById: (id: string): Promise<ExpenseItem> =>
     api.get(`/expenses/${id}`),

@@ -109,7 +109,7 @@ export interface ProfitLossReport {
 
 export const costingApi = {
   summary: (startDate?: string, endDate?: string): Promise<CostingSummary> =>
-    api.get('/costing/summary', { params: { startDate, endDate } }),
+    api.get('/costing/summary', { startDate, endDate }),
 
   menu: (): Promise<MenuCostItem[]> =>
     api.get('/costing/menu'),
@@ -124,9 +124,9 @@ export const costingApi = {
     totalCount: number;
     hasMore: boolean;
   }> =>
-    api.get('/costing/transactions', { params }),
+    api.get('/costing/transactions', params),
 
   profitLoss: (month?: string): Promise<ProfitLossReport> =>
-    api.get('/costing/profit-loss', { params: { month } }),
+    api.get('/costing/profit-loss', { month }),
 };
 

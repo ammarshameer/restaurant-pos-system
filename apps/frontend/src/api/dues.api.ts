@@ -51,13 +51,13 @@ export const duesApi = {
     totalOutstanding: number;
     customersWithDues: number;
     hasMore: boolean;
-  }> => api.get('/dues', { params }),
+  }> => api.get('/dues', params),
 
   getCustomerStatement: (
     customerId: string,
     params?: { startDate?: string; endDate?: string }
   ): Promise<CustomerStatementResponse> =>
-    api.get(`/dues/${customerId}/statement`, { params }),
+    api.get(`/dues/${customerId}/statement`, params),
 
   receivePayment: (
     customerId: string,

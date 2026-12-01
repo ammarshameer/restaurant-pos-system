@@ -158,7 +158,7 @@ export const payrollApi = {
     limit: number;
     totalPages: number;
   }> =>
-    api.get('/payroll/advances', { params }),
+    api.get('/payroll/advances', params),
 
   createAdvance: (data: {
     employeeId: string;
@@ -180,7 +180,7 @@ export const payrollApi = {
     limit: number;
     totalPages: number;
   }> =>
-    api.get('/payroll/time-entries', { params }),
+    api.get('/payroll/time-entries', params),
 
   correctTimeEntry: (id: string, data: { clockIn?: string; clockOut?: string; reason: string }): Promise<PayrollTimeEntry> =>
     api.patch(`/payroll/time-entries/${id}`, data),
@@ -195,7 +195,7 @@ export const payrollApi = {
     limit: number;
     totalPages: number;
   }> =>
-    api.get('/payroll/runs', { params }),
+    api.get('/payroll/runs', params),
 
   getRunDetails: (idOrMonth: string): Promise<PayrollRun> =>
     api.get(`/payroll/runs/${idOrMonth}`),

@@ -6,6 +6,7 @@ import { setOrders } from '../store/slices/orderSlice';
 import { orderApi } from '../api/order.api';
 import { analyticsApi, TopSellingItem, ProductRevenueItem } from '../api/analytics.api';
 import { costingApi, CostingSummary } from '../api/costing.api';
+import { payrollApi } from '../api/payroll.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR, formatNumber } from '../utils/format';
 
@@ -180,15 +181,20 @@ export const AnalyticsPage: React.FC = () => {
   }, [filteredOrders, deals]);
 
   const authUser = useSelector((state: RootState) => state.auth.user);
-  const isOwner = Boolean(authUser?.isOwnerRole || authUser?.role === 'OWNER');
   const perms = authUser?.permissions || [];
   // Backend enforces both permission AND the business's enabled-module flag
-  // (403 FEATURE_NOT_ENABLED when a module like costing is off), so the queries
-  // below must respect both to avoid guaranteed-failing requests.
-  const costingModuleEnabled = authUser?.features ? authUser.features.includes('costing') : true;
-  const payrollModuleEnabled = authUser?.features ? authUser.features.includes('payroll') : true;
-  const canViewCosting = (isOwner || perms.includes('costing.view')) && costingModuleEnabled;
-  const canViewPayroll = (isOwner || perms.includes('payroll.view')) && payrollModuleEnabled;
+  // (403 FEATURE_NOT_ENABLED when a module like costing is off). Backend
+  // effectivePermissions already include owner permissions for enabled modules
+  // and strip disabled modules, so check both feature flag and permission.
+  const costingModuleEnabled = authUser?.features
+    ? authUser.features.includes('costing')
+    : perms.includes('costing.view');
+  const payrollModuleEnabled = authUser?.features
+    ? authUser.features.includes('payroll')
+    : perms.includes('payroll.view');
+  const canViewCosting = perms.includes('costing.view') && costingModuleEnabled;
+  const canViewProfit = perms.includes('profit.view') && costingModuleEnabled;
+  const canViewPayroll = perms.includes('payroll.view') && payrollModuleEnabled;
 
   const startDateStr = toInputDate(dateRangeBounds.start);
   const endDateStr = toInputDate(dateRangeBounds.end);
@@ -203,7 +209,14 @@ export const AnalyticsPage: React.FC = () => {
   const { data: pnlData } = useQuery({
     queryKey: ['analytics-pnl-labor', monthStr],
     queryFn: () => costingApi.profitLoss(monthStr),
-    enabled: Boolean(canViewCosting || canViewPayroll),
+    enabled: Boolean(canViewProfit),
+  });
+
+  // Fallback when payroll is enabled but costing is disabled: read payroll runs directly
+  const { data: payrollRunsData } = useQuery({
+    queryKey: ['analytics-payroll-runs', monthStr],
+    queryFn: () => payrollApi.getRuns({ page: 1, limit: 50 }),
+    enabled: Boolean(canViewPayroll && !canViewProfit),
   });
 
   const foodCost = canViewCosting && costingSummary ? costingSummary.cogs : null;
@@ -211,8 +224,21 @@ export const AnalyticsPage: React.FC = () => {
   const foodCostPercent = canViewCosting && costingSummary ? costingSummary.foodCostPercent : null;
   const missingCostItems = canViewCosting && costingSummary?.missingCostItems ? costingSummary.missingCostItems : [];
 
-  const realLaborCost = pnlData?.payrollLabor?.realLaborCost ?? null;
-  const payrollRunStatus = pnlData?.payrollLabor?.payrollRunStatus ?? null;
+  const matchedPayrollRun = useMemo(() => {
+    const runs = payrollRunsData?.data || [];
+    return runs.find((r) => r.month === monthStr) || null;
+  }, [payrollRunsData, monthStr]);
+
+  const realLaborCost = canViewProfit
+    ? (pnlData?.payrollLabor?.realLaborCost ?? null)
+    : canViewPayroll && payrollRunsData
+      ? (matchedPayrollRun?.totalNet ?? 0)
+      : null;
+  const payrollRunStatus = canViewProfit
+    ? (pnlData?.payrollLabor?.payrollRunStatus ?? null)
+    : canViewPayroll && payrollRunsData
+      ? (matchedPayrollRun?.status ?? 'NO_RUN')
+      : null;
 
   // Hourly Sales & Rush Hour Throughput (computed dynamically from filtered orders)
   const hourlySalesData: HourlyData[] = useMemo(() => {
