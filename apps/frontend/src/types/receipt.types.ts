@@ -13,7 +13,7 @@ export interface ReceiptData {
   receiptNumber?: string;
   orderNumber?: number | string;
   orderId?: string;
-  date?: string | Date;
+  date?: string | Date | number;
   restaurant?: {
     name: string;
     address: string;

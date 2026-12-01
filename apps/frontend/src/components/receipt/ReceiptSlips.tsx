@@ -8,12 +8,45 @@ interface ReceiptSlipProps {
   receiptData: ReceiptData;
 }
 
-export function formatReceiptDate(date?: string | Date): string {
-  if (!date) return new Date().toLocaleString('en-PK');
-  return new Date(date).toLocaleString('en-PK', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+export function formatReceiptDate(date?: string | Date | number | null): string {
+  const formatValid = (d: Date) =>
+    d.toLocaleString('en-PK', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+
+  if (date === undefined || date === null || date === '') {
+    return formatValid(new Date());
+  }
+
+  let parsed: Date;
+  if (date instanceof Date) {
+    parsed = date;
+  } else if (typeof date === 'number') {
+    parsed = new Date(date);
+  } else if (typeof date === 'string') {
+    const trimmed = date.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      parsed = new Date(trimmed.length <= 10 ? num * 1000 : num);
+    } else {
+      parsed = new Date(trimmed);
+      if (Number.isNaN(parsed.getTime()) && /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(trimmed)) {
+        parsed = new Date(trimmed.replace(' ', 'T'));
+      }
+    }
+  } else {
+    parsed = new Date(String(date));
+  }
+
+  if (Number.isNaN(parsed.getTime())) {
+    if (typeof date === 'string' && date.trim() && !/invalid/i.test(date)) {
+      return date.trim();
+    }
+    return formatValid(new Date());
+  }
+
+  return formatValid(parsed);
 }
 
 export function getOrderNumber(receiptData: ReceiptData): string {
