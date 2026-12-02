@@ -7,6 +7,7 @@ import { orderApi } from '../api/order.api';
 import { analyticsApi, TopSellingItem, ProductRevenueItem } from '../api/analytics.api';
 import { costingApi, CostingSummary } from '../api/costing.api';
 import { payrollApi } from '../api/payroll.api';
+import { settingsApi } from '../api/settings.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR, formatNumber } from '../utils/format';
 import { getBusinessDayRange } from '../utils/businessDay';
@@ -40,7 +41,12 @@ export const AnalyticsPage: React.FC = () => {
   const menuItems = useSelector((state: RootState) => state.menu.items);
   const deals = useSelector((state: RootState) => state.deal.deals);
   const authUser = useSelector((state: RootState) => state.auth.user);
-  const businessDayStartHour = authUser?.businessDayStartHour ?? 0;
+  const { data: branding } = useQuery({
+    queryKey: ['business-branding'],
+    queryFn: () => settingsApi.getBranding(),
+    staleTime: 30_000,
+  });
+  const businessDayStartHour = branding?.businessDayStartHour ?? authUser?.businessDayStartHour ?? 0;
 
   const [dateRange, setDateRange] = useState<DateRange>('today');
   const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));

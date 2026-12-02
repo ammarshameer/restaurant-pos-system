@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { Order, OrderItem, updateOrder, removeOrder, addOrder, updatePaymentStatus } from '../store/slices/orderSlice';
 import { MenuItem } from '../store/slices/menuSlice';
 import { ReceiptModal, ReceiptData } from '../components/ReceiptModal';
 import { orderApi } from '../api/order.api';
 import { paymentApi } from '../api/payment.api';
+import { settingsApi } from '../api/settings.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
@@ -43,7 +44,12 @@ export const SaleInvoicesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const menuItems = useSelector((state: RootState) => state.menu.items);
   const authUser = useSelector((state: RootState) => state.auth.user);
-  const businessDayStartHour = authUser?.businessDayStartHour ?? 0;
+  const { data: branding } = useQuery({
+    queryKey: ['business-branding'],
+    queryFn: () => settingsApi.getBranding(),
+    staleTime: 30_000,
+  });
+  const businessDayStartHour = branding?.businessDayStartHour ?? authUser?.businessDayStartHour ?? 0;
   const canViewDeliveryCharges = Boolean(authUser?.features?.includes('delivery_charges'));
   const canViewServiceCharges = Boolean(authUser?.features?.includes('service_charges'));
   const canUpdateOrders = usePermission('orders.update');
@@ -99,7 +105,7 @@ export const SaleInvoicesPage: React.FC = () => {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate],
+    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate, businessDayStartHour],
     queryFn: ({ pageParam = 1 }) =>
       orderApi.getOrdersPaginated({
         page: pageParam,

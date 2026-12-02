@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { loginSuccess } from '../store/slices/authSlice';
 import { settingsApi } from '../api/settings.api';
@@ -12,6 +13,7 @@ import { BUSINESS_DAY_HOUR_OPTIONS } from '../utils/businessDay';
 
 export const SettingsPage: React.FC = () => {
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { user } = useSelector((state: RootState) => state.auth);
 
@@ -166,6 +168,7 @@ export const SettingsPage: React.FC = () => {
       });
       cacheReceiptBranding(updated);
       savePrintAgentConfig(printAgentUrl, printAgentToken);
+      queryClient.invalidateQueries({ queryKey: ['business-branding'] });
 
       setSuccessMessage('Business settings and local print service settings updated successfully!');
       setName(updated.name);
