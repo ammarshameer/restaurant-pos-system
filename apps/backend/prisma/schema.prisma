@@ -21,6 +21,7 @@ model Restaurant {
   phone                   String
   email                   String
   timezone                String   @default("Asia/Karachi")
+  businessDayStartHour    Int      @default(0) // 0 = midnight, 1..12 = late-night shift cutoff hour (e.g. 5 = 5:00 AM)
   themePalette            String   @default("espresso")
   themeMode               String   @default("dark")
   createdByPlatformUserId String?

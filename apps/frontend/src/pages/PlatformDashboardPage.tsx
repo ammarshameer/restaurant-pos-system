@@ -16,6 +16,7 @@ import { getBusinessPhones } from '../lib/businessContact';
 import { loginSuccess } from '../store/slices/authSlice';
 import PlatformThemeToggle from '../components/PlatformThemeToggle';
 import { FEATURES, FeatureKey } from '../types/permissions';
+import { BUSINESS_DAY_HOUR_OPTIONS } from '../utils/businessDay';
 
 const REQUIRED_MODULE_KEYS = ['pos', 'orders', 'payments', 'settings'];
 
@@ -178,6 +179,7 @@ export const PlatformDashboardPage: React.FC = () => {
     phone: '',
     businessEmail: '',
     timezone: 'Asia/Karachi',
+    businessDayStartHour: 0,
     logoUrl: '',
     ownerFirstName: '',
     ownerLastName: '',
@@ -961,6 +963,7 @@ export const PlatformDashboardPage: React.FC = () => {
                                     phone: t.phone,
                                     email: t.email,
                                     timezone: t.timezone,
+                                    businessDayStartHour: t.businessDayStartHour ?? 0,
                                     logoUrl: t.logoUrl,
                                   });
                                   setEditModalOpen(true);
@@ -1393,6 +1396,26 @@ export const PlatformDashboardPage: React.FC = () => {
                     placeholder="Asia/Karachi"
                     style={{ width: '100%', padding: '8px 12px', background: '#1e293b', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', marginTop: '4px' }}
                   />
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                  Business Day Starts At (Late-Night Shift Cutoff)
+                </label>
+                <select
+                  value={createForm.businessDayStartHour ?? 0}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, businessDayStartHour: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: '8px 12px', background: '#1e293b', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', marginTop: '4px' }}
+                >
+                  {BUSINESS_DAY_HOUR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
+                  For restaurants open past midnight (e.g. until 2 AM), set 4:00 AM or 5:00 AM so post-midnight orders stay in Yesterday&apos;s shift.
                 </div>
               </div>
 
@@ -1829,6 +1852,23 @@ export const PlatformDashboardPage: React.FC = () => {
                     style={{ width: '100%', padding: '8px 12px', background: '#1e293b', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', marginTop: '4px' }}
                   />
                 </div>
+              </div>
+
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                  Business Day Starts At (Late-Night Shift Cutoff)
+                </label>
+                <select
+                  value={editForm.businessDayStartHour ?? 0}
+                  onChange={(e) => setEditForm((p) => ({ ...p, businessDayStartHour: Number(e.target.value) }))}
+                  style={{ width: '100%', padding: '8px 12px', background: '#1e293b', border: '1px solid #334155', color: '#f8fafc', borderRadius: '6px', marginTop: '4px' }}
+                >
+                  {BUSINESS_DAY_HOUR_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Logo Upload in Edit */}

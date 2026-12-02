@@ -9,6 +9,7 @@ import { costingApi, CostingSummary } from '../api/costing.api';
 import { payrollApi } from '../api/payroll.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR, formatNumber } from '../utils/format';
+import { getBusinessDayRange } from '../utils/businessDay';
 
 type DateRange = 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
@@ -38,6 +39,8 @@ export const AnalyticsPage: React.FC = () => {
   const orders = useSelector((state: RootState) => state.orders.orders);
   const menuItems = useSelector((state: RootState) => state.menu.items);
   const deals = useSelector((state: RootState) => state.deal.deals);
+  const authUser = useSelector((state: RootState) => state.auth.user);
+  const businessDayStartHour = authUser?.businessDayStartHour ?? 0;
 
   const [dateRange, setDateRange] = useState<DateRange>('today');
   const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
@@ -61,40 +64,10 @@ export const AnalyticsPage: React.FC = () => {
     fetchLatestOrders();
   }, [dispatch]);
 
-  // Compute date boundary for selected range
+  // Compute date boundary for selected range (respecting late-night shift cutoff hour)
   const dateRangeBounds = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-    if (dateRange === 'today') {
-      return { start: startOfToday, end: endOfToday };
-    }
-
-    if (dateRange === 'yesterday') {
-      const startOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      const endOfYesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-      return { start: startOfYesterday, end: endOfYesterday };
-    }
-
-    if (dateRange === 'week') {
-      const startOfWeek = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      return { start: startOfWeek, end: endOfToday };
-    }
-
-    if (dateRange === 'custom') {
-      const parsed = new Date(`${selectedDate}T00:00:00`);
-      const base = Number.isNaN(parsed.getTime()) ? now : parsed;
-      return {
-        start: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, 0, 0, 0),
-        end: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 23, 59, 59, 999),
-      };
-    }
-
-    // month
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    return { start: startOfMonth, end: endOfToday };
-  }, [dateRange, selectedDate]);
+    return getBusinessDayRange(dateRange, selectedDate, businessDayStartHour)!;
+  }, [dateRange, selectedDate, businessDayStartHour]);
 
   const dateRangeLabel = useMemo(() => {
     if (dateRange === 'custom') {
@@ -207,7 +180,6 @@ export const AnalyticsPage: React.FC = () => {
     };
   }, [salesAnalytics, filteredOrders, deals]);
 
-  const authUser = useSelector((state: RootState) => state.auth.user);
   const perms = authUser?.permissions || [];
   // Backend enforces both permission AND the business's enabled-module flag
   // (403 FEATURE_NOT_ENABLED when a module like costing is off). Backend

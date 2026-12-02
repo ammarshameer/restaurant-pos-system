@@ -87,6 +87,7 @@ export interface PlatformTenant {
   phone: string;
   email: string;
   timezone: string;
+  businessDayStartHour?: number;
   createdAt: string;
   updatedAt: string;
   userCount: number;
@@ -109,6 +110,7 @@ export interface CreateBusinessPayload {
   phone?: string;
   businessEmail?: string;
   timezone?: string;
+  businessDayStartHour?: number;
   logoUrl?: string;
   ownerFirstName: string;
   ownerLastName: string;

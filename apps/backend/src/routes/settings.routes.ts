@@ -36,6 +36,7 @@ router.get('/branding', async (req: AuthRequest, res: Response, next: NextFuncti
         address: true,
         phone: true,
         timezone: true,
+        businessDayStartHour: true,
         themePalette: true,
         themeMode: true,
       },
@@ -62,6 +63,7 @@ router.get('/business', requirePermission('settings.manage'), async (req: AuthRe
         phone: true,
         email: true,
         timezone: true,
+        businessDayStartHour: true,
         themePalette: true,
         themeMode: true,
         isActive: true,
@@ -84,7 +86,7 @@ router.get('/business', requirePermission('settings.manage'), async (req: AuthRe
 router.patch('/business', requirePermission('settings.manage'), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const restaurantId = getAuthenticatedRestaurantId(req);
-    const { name, address, phone, email, timezone, logoUrl, slug, themePalette, themeMode } = req.body;
+    const { name, address, phone, email, timezone, businessDayStartHour, logoUrl, slug, themePalette, themeMode } = req.body;
 
     const updateData: any = {};
 
@@ -93,6 +95,13 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
     if (phone !== undefined) updateData.phone = phone.trim();
     if (email !== undefined) updateData.email = email.trim();
     if (timezone !== undefined && timezone.trim()) updateData.timezone = timezone.trim();
+    if (businessDayStartHour !== undefined) {
+      const hr = Number(businessDayStartHour);
+      if (!Number.isInteger(hr) || hr < 0 || hr > 12) {
+        return res.status(400).json({ error: 'Business day start hour must be an integer between 0 and 12' });
+      }
+      updateData.businessDayStartHour = hr;
+    }
 
     if (themePalette !== undefined) {
       if (!PALETTES.includes(themePalette)) {
@@ -143,6 +152,7 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
         phone: true,
         email: true,
         timezone: true,
+        businessDayStartHour: true,
         themePalette: true,
         themeMode: true,
         isActive: true,

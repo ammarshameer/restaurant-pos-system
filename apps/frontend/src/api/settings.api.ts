@@ -9,6 +9,7 @@ export interface BusinessSettings {
   phone: string;
   email: string;
   timezone: string;
+  businessDayStartHour?: number;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -29,6 +30,7 @@ export interface BusinessBranding {
   address: string;
   phone: string;
   timezone: string;
+  businessDayStartHour?: number;
   themePalette?: string | null;
   themeMode?: string | null;
   ownerAddress?: string | null;

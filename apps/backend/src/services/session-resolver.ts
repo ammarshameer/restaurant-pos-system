@@ -21,6 +21,7 @@ export interface AuthenticatedUser {
   features?: FeatureKey[];
   themePalette?: string;
   themeMode?: string;
+  businessDayStartHour?: number;
   supportMode?: boolean;
   impersonatedBy?: string;
   tokenUse?: 'tenant';
@@ -166,6 +167,7 @@ export async function resolveTenantSession(token: string): Promise<Authenticated
     features: enabledFeatures,
     themePalette: dbEmp.restaurant?.themePalette || 'espresso',
     themeMode: dbEmp.restaurant?.themeMode || 'dark',
+    businessDayStartHour: dbEmp.restaurant?.businessDayStartHour ?? 0,
     supportMode: isSupportActive,
     impersonatedBy: decoded.impersonatedBy,
     tokenUse: 'tenant',

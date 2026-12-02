@@ -12,6 +12,7 @@ import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken } from '../lib/session';
+import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
@@ -42,6 +43,7 @@ export const SaleInvoicesPage: React.FC = () => {
   const queryClient = useQueryClient();
   const menuItems = useSelector((state: RootState) => state.menu.items);
   const authUser = useSelector((state: RootState) => state.auth.user);
+  const businessDayStartHour = authUser?.businessDayStartHour ?? 0;
   const canViewDeliveryCharges = Boolean(authUser?.features?.includes('delivery_charges'));
   const canViewServiceCharges = Boolean(authUser?.features?.includes('service_charges'));
   const canUpdateOrders = usePermission('orders.update');
@@ -55,38 +57,10 @@ export const SaleInvoicesPage: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
   const PAGE_SIZE = 50;
 
-  const dateRangeBounds = useMemo(() => {
-    if (dateRange === 'all') return null;
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-
-    if (dateRange === 'today') return { start: startOfToday, end: endOfToday };
-    if (dateRange === 'yesterday') {
-      return {
-        start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0),
-        end: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999),
-      };
-    }
-    if (dateRange === 'week') {
-      return {
-        start: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000),
-        end: endOfToday,
-      };
-    }
-    if (dateRange === 'custom') {
-      const parsed = new Date(`${selectedDate}T00:00:00`);
-      const base = Number.isNaN(parsed.getTime()) ? now : parsed;
-      return {
-        start: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, 0, 0, 0),
-        end: new Date(base.getFullYear(), base.getMonth(), base.getDate(), 23, 59, 59, 999),
-      };
-    }
-    return {
-      start: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0),
-      end: endOfToday,
-    };
-  }, [dateRange, selectedDate]);
+  const dateRangeBounds = useMemo(
+    () => getBusinessDayRange(dateRange, selectedDate, businessDayStartHour),
+    [dateRange, selectedDate, businessDayStartHour]
+  );
 
   // Receipt Modal State
   const [receiptOpen, setReceiptOpen] = useState(false);
@@ -797,6 +771,11 @@ export const SaleInvoicesPage: React.FC = () => {
               }}
             />
           </label>
+          {businessDayStartHour > 0 && (
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
+              (Shift day starts {formatBusinessHourLabel(businessDayStartHour)})
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>

@@ -8,6 +8,7 @@ import { cacheReceiptBranding } from '../lib/receiptBranding';
 import { getPrintAgentConfig, savePrintAgentConfig } from '../lib/print/printClient';
 import { PALETTE_OPTIONS } from '../lib/themePalettes';
 import { getAccessToken, storeActiveUser } from '../lib/session';
+import { BUSINESS_DAY_HOUR_OPTIONS } from '../utils/businessDay';
 
 export const SettingsPage: React.FC = () => {
   const dispatch = useDispatch();
@@ -27,6 +28,7 @@ export const SettingsPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [timezone, setTimezone] = useState('Asia/Karachi');
+  const [businessDayStartHour, setBusinessDayStartHour] = useState<number>(0);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoInputMode, setLogoInputMode] = useState<'upload' | 'url'>('upload');
   const [customLogoUrl, setCustomLogoUrl] = useState('');
@@ -55,6 +57,7 @@ export const SettingsPage: React.FC = () => {
       setPhone(data.phone || '');
       setEmail(data.email || '');
       setTimezone(data.timezone || 'Asia/Karachi');
+      setBusinessDayStartHour(data.businessDayStartHour ?? 0);
       setLogoUrl(data.logoUrl || null);
 
       if (data.themePalette) {
@@ -156,6 +159,7 @@ export const SettingsPage: React.FC = () => {
         phone: phone.trim(),
         email: email.trim(),
         timezone,
+        businessDayStartHour,
         logoUrl: finalLogo,
         themePalette,
         themeMode,
@@ -166,6 +170,9 @@ export const SettingsPage: React.FC = () => {
       setSuccessMessage('Business settings and local print service settings updated successfully!');
       setName(updated.name);
       setLogoUrl(updated.logoUrl || null);
+      if (updated.businessDayStartHour !== undefined) {
+        setBusinessDayStartHour(updated.businessDayStartHour);
+      }
       if (updated.themePalette) setThemePalette(updated.themePalette);
       if (updated.themeMode === 'dark' || updated.themeMode === 'light') setThemeMode(updated.themeMode);
 
@@ -178,6 +185,7 @@ export const SettingsPage: React.FC = () => {
           restaurantLogoUrl: updated.logoUrl,
           themePalette: updated.themePalette || themePalette,
           themeMode: updated.themeMode || themeMode,
+          businessDayStartHour: updated.businessDayStartHour ?? businessDayStartHour,
         };
         const token = getAccessToken() || '';
         storeActiveUser(updatedUser);
@@ -704,6 +712,35 @@ export const SettingsPage: React.FC = () => {
                 <option value="UTC">UTC</option>
               </select>
             </div>
+          </div>
+
+          <div style={{ marginTop: '12px' }}>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+              Business Day Starts At (Late-Night Shift Cutoff)
+            </label>
+            <select
+              value={businessDayStartHour}
+              onChange={(e) => setBusinessDayStartHour(Number(e.target.value))}
+              className="form-control"
+              style={{
+                width: '100%',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                background: 'rgba(0,0,0,0.2)',
+                border: '1px solid var(--border-color, rgba(255,255,255,0.1))',
+                color: 'var(--text-primary, #fff)',
+              }}
+            >
+              {BUSINESS_DAY_HOUR_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '6px 0 0 0' }}>
+              If you stay open past midnight (e.g. until 2:00 AM), set this to 4:00 AM or 5:00 AM so orders
+              after 12:00 AM stay in Yesterday&apos;s shift instead of appearing in Today&apos;s invoices and delivery charges.
+            </p>
           </div>
 
           <div style={{ borderTop: '1px solid var(--border-color, rgba(255,255,255,0.1))', paddingTop: '16px', marginTop: '8px' }}>

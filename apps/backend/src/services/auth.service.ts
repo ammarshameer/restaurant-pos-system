@@ -79,6 +79,7 @@ export class AuthService {
     phone?: string;
     businessEmail?: string;
     timezone?: string;
+    businessDayStartHour?: number;
     logoUrl?: string;
     createdByPlatformUserId?: string;
     ownerFirstName: string;
@@ -122,6 +123,11 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(data.ownerPassword, 10);
     const hashedOwnerPin = await bcrypt.hash(plainOwnerPin, 10);
+    const cutoffHour = Number(data.businessDayStartHour ?? 0);
+    if (!Number.isInteger(cutoffHour) || cutoffHour < 0 || cutoffHour > 12) {
+      throw new ValidationError('Business day start hour must be an integer between 0 and 12');
+    }
+
     const slug = await this.generateUniqueSlug(data.businessName);
 
     return prisma.$transaction(async (tx) => {
@@ -136,6 +142,7 @@ export class AuthService {
           phone: businessPhone,
           email: data.businessEmail?.trim() || emailNormalized,
           timezone: data.timezone || 'Asia/Karachi',
+          businessDayStartHour: cutoffHour,
           createdByPlatformUserId: data.createdByPlatformUserId || null,
         },
       });
@@ -525,6 +532,7 @@ export class AuthService {
         restaurantLogoUrl: user.restaurant.logoUrl,
         themePalette: user.restaurant.themePalette || 'espresso',
         themeMode: user.restaurant.themeMode || 'dark',
+        businessDayStartHour: user.restaurant.businessDayStartHour ?? 0,
         permissions: effectivePermissions,
         features: enabledFeatures,
         isOwnerRole: isOwner,
@@ -668,6 +676,7 @@ export class AuthService {
         restaurantLogoUrl: restaurant.logoUrl,
         themePalette: restaurant.themePalette || 'espresso',
         themeMode: restaurant.themeMode || 'dark',
+        businessDayStartHour: restaurant.businessDayStartHour ?? 0,
         permissions: effectivePermissions,
         features: enabledFeatures,
         isOwnerRole: isOwner,
@@ -780,6 +789,7 @@ export class AuthService {
           restaurantLogoUrl: user.restaurant.logoUrl,
           themePalette: user.restaurant.themePalette || 'espresso',
           themeMode: user.restaurant.themeMode || 'dark',
+          businessDayStartHour: user.restaurant.businessDayStartHour ?? 0,
           permissions,
           features: await getEnabledFeatures(user.restaurantId),
           isOwnerRole: isOwner,

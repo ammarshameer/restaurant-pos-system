@@ -22,6 +22,7 @@ export interface User {
   impersonatedBy?: string;
   themePalette?: string;
   themeMode?: string;
+  businessDayStartHour?: number;
 }
 
 interface AuthState {

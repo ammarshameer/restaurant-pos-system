@@ -374,6 +374,7 @@ export class PlatformService {
         phone: r.phone,
         email: r.email,
         timezone: r.timezone,
+        businessDayStartHour: r.businessDayStartHour ?? 0,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
         userCount: r.employees.length,
@@ -401,6 +402,7 @@ export class PlatformService {
       phone?: string;
       businessEmail?: string;
       timezone?: string;
+      businessDayStartHour?: number;
       logoUrl?: string;
       ownerFirstName: string;
       ownerLastName: string;
@@ -447,6 +449,7 @@ export class PlatformService {
       phone?: string;
       email?: string;
       timezone?: string;
+      businessDayStartHour?: number;
       logoUrl?: string;
       isActive?: boolean;
     },
@@ -474,6 +477,13 @@ export class PlatformService {
     if (data.phone !== undefined) updatePayload.phone = data.phone.trim();
     if (data.email !== undefined) updatePayload.email = data.email.trim();
     if (data.timezone !== undefined) updatePayload.timezone = data.timezone.trim();
+    if (data.businessDayStartHour !== undefined) {
+      const hr = Number(data.businessDayStartHour);
+      if (!Number.isInteger(hr) || hr < 0 || hr > 12) {
+        throw new Error('Business day start hour must be an integer between 0 and 12');
+      }
+      updatePayload.businessDayStartHour = hr;
+    }
     if (data.logoUrl !== undefined) updatePayload.logoUrl = data.logoUrl;
     if (data.isActive !== undefined) updatePayload.isActive = Boolean(data.isActive);
 
