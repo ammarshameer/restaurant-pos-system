@@ -78,3 +78,4 @@ export function getBusinessDayRange(
   const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), 1, cutoff, 0, 0, 0);
   return { start, end: todayEnd };
 }
+
