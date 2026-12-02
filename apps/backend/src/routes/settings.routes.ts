@@ -97,8 +97,8 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
     if (timezone !== undefined && timezone.trim()) updateData.timezone = timezone.trim();
     if (businessDayStartHour !== undefined) {
       const hr = Number(businessDayStartHour);
-      if (!Number.isInteger(hr) || hr < 0 || hr > 12) {
-        return res.status(400).json({ error: 'Business day start hour must be an integer between 0 and 12' });
+      if (!Number.isInteger(hr) || hr < 0 || hr > 23) {
+        return res.status(400).json({ error: 'Business day start hour must be an integer between 0 and 23' });
       }
       updateData.businessDayStartHour = hr;
     }

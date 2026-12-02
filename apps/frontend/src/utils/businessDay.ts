@@ -1,33 +1,28 @@
-export type BusinessDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
-
-export const BUSINESS_DAY_HOUR_OPTIONS: Array<{ value: number; label: string }> = [
-  { value: 0, label: '12:00 AM (Midnight — Standard)' },
-  { value: 1, label: '1:00 AM' },
-  { value: 2, label: '2:00 AM' },
-  { value: 3, label: '3:00 AM' },
-  { value: 4, label: '4:00 AM (Late-night shift)' },
-  { value: 5, label: '5:00 AM (Late-night shift)' },
-  { value: 6, label: '6:00 AM' },
-  { value: 7, label: '7:00 AM' },
-  { value: 8, label: '8:00 AM' },
-  { value: 9, label: '9:00 AM' },
-  { value: 10, label: '10:00 AM' },
-  { value: 11, label: '11:00 AM' },
-  { value: 12, label: '12:00 PM (Noon)' },
-];
+export type BusinessDateRange = 'all' | 'today' | 'yesterday' | 'week' | '30d' | 'month' | 'custom';
 
 export function formatBusinessHourLabel(hour?: number | null): string {
-  const h = Number.isInteger(Number(hour)) ? Math.max(0, Math.min(12, Number(hour))) : 0;
+  const h = Number.isInteger(Number(hour)) ? Math.max(0, Math.min(23, Number(hour))) : 0;
   if (h === 0) return '12:00 AM';
+  if (h < 12) return `${h}:00 AM`;
   if (h === 12) return '12:00 PM';
-  return `${h}:00 AM`;
+  return `${h - 12}:00 PM`;
 }
+
+export const BUSINESS_DAY_HOUR_OPTIONS: Array<{ value: number; label: string }> = Array.from(
+  { length: 24 },
+  (_, h) => {
+    const base = formatBusinessHourLabel(h);
+    const note = h === 0 ? ' (Midnight — Standard)' : h === 4 || h === 5 ? ' (Late-night cutoff)' : '';
+    return { value: h, label: `${base}${note}` };
+  }
+);
 
 /**
  * Computes [start, end] Date bounds for a filter range respecting the business's
- * late-night shift cutoff hour (`businessDayStartHour`, 0..12).
- * Example: with cutoff = 5 (5:00 AM), orders placed at 1:30 AM on Dec 2 belong
- * to Dec 1's business day (Dec 1 05:00 -> Dec 2 04:59:59.999).
+ * shift start hour (`businessDayStartHour`, 0..23).
+ * Example: with start hour = 14 (2:00 PM):
+ * - Today (on Dec 2 at 5:00 PM) = Dec 2 2:00 PM -> Dec 3 1:59:59.999 PM.
+ * - Orders placed at 2:00 AM on Dec 2 belong to Dec 1's shift (Dec 1 2:00 PM -> Dec 2 1:59:59 PM).
  */
 export function getBusinessDayRange(
   range: BusinessDateRange,
@@ -37,7 +32,7 @@ export function getBusinessDayRange(
   if (range === 'all') return null;
 
   const cutoff = Number.isInteger(Number(businessDayStartHour))
-    ? Math.max(0, Math.min(12, Number(businessDayStartHour)))
+    ? Math.max(0, Math.min(23, Number(businessDayStartHour)))
     : 0;
 
   const now = new Date();
@@ -65,6 +60,11 @@ export function getBusinessDayRange(
     return { start, end: todayEnd };
   }
 
+  if (range === '30d') {
+    const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 29, cutoff, 0, 0, 0);
+    return { start, end: todayEnd };
+  }
+
   if (range === 'custom') {
     const parsed = selectedDate ? new Date(`${selectedDate}T00:00:00`) : now;
     const d = Number.isNaN(parsed.getTime()) ? now : parsed;
@@ -78,4 +78,3 @@ export function getBusinessDayRange(
   const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), 1, cutoff, 0, 0, 0);
   return { start, end: todayEnd };
 }
-

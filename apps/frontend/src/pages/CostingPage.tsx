@@ -9,10 +9,19 @@ import {
 } from '../api/costing.api';
 import { formatPKR } from '../utils/format';
 import { useSelector } from 'react-redux';
+import { useQuery } from '@tanstack/react-query';
 import { RootState } from '../store/store';
+import { settingsApi } from '../api/settings.api';
+import { getBusinessDayRange } from '../utils/businessDay';
 
 export const CostingPage: React.FC = () => {
   const user = useSelector((state: RootState) => state.auth.user);
+  const { data: branding } = useQuery({
+    queryKey: ['business-branding'],
+    queryFn: () => settingsApi.getBranding(),
+    staleTime: 30_000,
+  });
+  const businessDayStartHour = branding?.businessDayStartHour ?? user?.businessDayStartHour ?? 0;
   const perms = user?.permissions || [];
   const canSeeProfit = Boolean(user?.isOwnerRole || user?.role === 'OWNER' || perms.includes('profit.view'));
 
@@ -35,26 +44,16 @@ export const CostingPage: React.FC = () => {
   const [pnlLoading, setPnlLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    const now = new Date();
-    if (dateRange === 'today') {
-      const todayStr = now.toISOString().split('T')[0];
-      setStartDate(todayStr);
-      setEndDate(todayStr);
-    } else if (dateRange === '7d') {
-      const d = new Date();
-      d.setDate(d.getDate() - 7);
-      setStartDate(d.toISOString().split('T')[0]);
-      setEndDate(now.toISOString().split('T')[0]);
-    } else if (dateRange === '30d') {
-      const d = new Date();
-      d.setDate(d.getDate() - 30);
-      setStartDate(d.toISOString().split('T')[0]);
-      setEndDate(now.toISOString().split('T')[0]);
-    } else {
+    const mapped = dateRange === '7d' ? 'week' : dateRange;
+    const bounds = getBusinessDayRange(mapped, undefined, businessDayStartHour);
+    if (!bounds) {
       setStartDate('');
       setEndDate('');
+    } else {
+      setStartDate(bounds.start.toISOString());
+      setEndDate(bounds.end.toISOString());
     }
-  }, [dateRange]);
+  }, [dateRange, businessDayStartHour]);
 
   const loadPnl = async () => {
     setPnlLoading(true);

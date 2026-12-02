@@ -124,8 +124,8 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(data.ownerPassword, 10);
     const hashedOwnerPin = await bcrypt.hash(plainOwnerPin, 10);
     const cutoffHour = Number(data.businessDayStartHour ?? 0);
-    if (!Number.isInteger(cutoffHour) || cutoffHour < 0 || cutoffHour > 12) {
-      throw new ValidationError('Business day start hour must be an integer between 0 and 12');
+    if (!Number.isInteger(cutoffHour) || cutoffHour < 0 || cutoffHour > 23) {
+      throw new ValidationError('Business day start hour must be an integer between 0 and 23');
     }
 
     const slug = await this.generateUniqueSlug(data.businessName);

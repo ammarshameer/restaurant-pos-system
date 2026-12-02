@@ -479,8 +479,8 @@ export class PlatformService {
     if (data.timezone !== undefined) updatePayload.timezone = data.timezone.trim();
     if (data.businessDayStartHour !== undefined) {
       const hr = Number(data.businessDayStartHour);
-      if (!Number.isInteger(hr) || hr < 0 || hr > 12) {
-        throw new Error('Business day start hour must be an integer between 0 and 12');
+      if (!Number.isInteger(hr) || hr < 0 || hr > 23) {
+        throw new Error('Business day start hour must be an integer between 0 and 23');
       }
       updatePayload.businessDayStartHour = hr;
     }
