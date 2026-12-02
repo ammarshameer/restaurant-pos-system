@@ -847,6 +847,21 @@ export class OrderService {
 
     const updatedOrder = await prisma.$transaction(async (tx) => {
       if (Array.isArray(data.items)) {
+        // Preserve the cost captured when the order was originally rung up.
+        // Recomputing it here would make historical reports depend on today's recipes.
+        const existingItems = await tx.orderItem.findMany({
+          where: { orderId: id },
+          select: { menuItemId: true, dealId: true, costAtSale: true },
+        });
+        const priorCosts = new Map<string, number[]>();
+        for (const prior of existingItems) {
+          if (prior.costAtSale === null || prior.costAtSale === undefined) continue;
+          const key = `${prior.menuItemId || ''}|${prior.dealId || ''}`;
+          const bucket = priorCosts.get(key) || [];
+          bucket.push(Number(prior.costAtSale));
+          priorCosts.set(key, bucket);
+        }
+
         const items = [];
         for (const item of data.items) {
           let unitPrice = 0;
@@ -864,6 +879,16 @@ export class OrderService {
           }
           const quantity = Number(item.quantity);
           if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Invalid item quantity');
+          const costKey = `${item.menuItemId || ''}|${item.dealId || ''}`;
+          const priorCost = priorCosts.get(costKey)?.shift();
+          const costAtSale = priorCost !== undefined
+            ? priorCost
+            : await this.resolveCostAtSale(
+                restaurantId,
+                item.menuItemId || null,
+                item.dealId || null,
+                tx
+              );
           items.push({
             orderId: id,
             menuItemId: item.menuItemId || null,
@@ -873,6 +898,7 @@ export class OrderService {
             unitPrice,
             price: unitPrice,
             total: unitPrice * quantity,
+            costAtSale,
             specialInstructions: item.notes || null,
             notes: item.notes || null,
             status: item.status || 'PENDING',

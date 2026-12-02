@@ -893,6 +893,24 @@ export const MenuPage: React.FC = () => {
                         setFormData({ ...formData, cost: parseFloat(e.target.value) || 0 })
                       }
                     />
+                    {Number(formData.price) > 0 && calculatedRecipeCost > Number(formData.price) && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          padding: '9px 12px',
+                          borderRadius: '6px',
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          border: '1px solid rgba(239, 68, 68, 0.45)',
+                          color: '#fca5a5',
+                          fontSize: '12px',
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        ⚠️ Estimated recipe cost {formatPKR(calculatedRecipeCost)} is higher than the
+                        selling price {formatPKR(Number(formData.price))}. Check ingredient quantities
+                        and units — this dish will report a loss on every sale.
+                      </div>
+                    )}
                   </div>
                 </div>
 
