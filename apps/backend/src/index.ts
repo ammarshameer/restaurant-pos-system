@@ -102,6 +102,7 @@ if (process.env.NODE_ENV === 'production') {
 
 // Trust proxy for cloud hosting / reverse proxies
 app.set('trust proxy', 1);
+app.set('etag', false);
 
 // Middleware
 app.use(
@@ -168,6 +169,14 @@ const handleHealthCheck = async (req: express.Request, res: express.Response) =>
 
 app.get('/health', handleHealthCheck);
 app.get('/api/health', handleHealthCheck);
+
+// Prevent browser/proxy 304 caching on dynamic API responses
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
 
 // API Routes
 app.use('/api/platform', platformRoutes);
