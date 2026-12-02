@@ -228,8 +228,8 @@ export const AnalyticsPage: React.FC = () => {
   const monthStr = startDateStr.slice(0, 7) || new Date().toISOString().slice(0, 7);
 
   const { data: costingSummary } = useQuery<CostingSummary>({
-    queryKey: ['costing-summary', startDateStr, endDateStr],
-    queryFn: () => costingApi.summary(startDateStr, endDateStr),
+    queryKey: ['costing-summary', dateRangeBounds.start.toISOString(), dateRangeBounds.end.toISOString()],
+    queryFn: () => costingApi.summary(dateRangeBounds.start.toISOString(), dateRangeBounds.end.toISOString()),
     enabled: Boolean(canViewCosting),
   });
 

@@ -1010,7 +1010,7 @@ export const MenuPage: React.FC = () => {
                                 </span>
                                 {inv.costPerUnit > 0 && (
                                   <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    PKR {inv.costPerUnit}/{inv.unit}
+                                    PKR {inv.costPerUnit}/{inv.purchaseUnit || inv.unit}
                                   </div>
                                 )}
                               </div>

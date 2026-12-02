@@ -30,17 +30,19 @@ const orderItemCostInclude = {
 
 export class CostingService {
   private whereDates(field: 'createdAt' | 'processedAt', restaurantId: string, startDate?: string, endDate?: string) {
+    const parseEnd = (val: string) =>
+      val.includes('T') ? new Date(val) : new Date(`${val}T23:59:59.999Z`);
     const where: any = {};
     if (field === 'processedAt') {
       where.order = { restaurantId };
       where.processedAt = {};
       if (startDate) where.processedAt.gte = new Date(startDate);
-      if (endDate) where.processedAt.lte = new Date(`${endDate}T23:59:59.999Z`);
+      if (endDate) where.processedAt.lte = parseEnd(endDate);
     } else {
       where.restaurantId = restaurantId;
       where.createdAt = {};
       if (startDate) where.createdAt.gte = new Date(startDate);
-      if (endDate) where.createdAt.lte = new Date(`${endDate}T23:59:59.999Z`);
+      if (endDate) where.createdAt.lte = parseEnd(endDate);
     }
     return where;
   }
