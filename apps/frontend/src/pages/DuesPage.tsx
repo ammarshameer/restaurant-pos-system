@@ -1,18 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
   duesApi,
   CustomerDueItem,
   CustomerStatementResponse,
 } from '../api/dues.api';
+import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 
 export const DuesPage: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  const [customers, setCustomers] = useState<CustomerDueItem[]>([]);
-  const [totalOutstanding, setTotalOutstanding] = useState(0);
-  const [customersWithDues, setCustomersWithDues] = useState(0);
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   // Receive Payment Modal
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -31,21 +30,39 @@ export const DuesPage: React.FC = () => {
   const [notification, setNotification] = useState<string | null>(null);
 
   useEffect(() => {
-    loadDues();
-  }, [search, page]);
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), search ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  // Lazy-loaded dues list: 50 customers per batch, appends as you scroll.
+  const {
+    data: duesPages,
+    isLoading: loading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['dues', debouncedSearch],
+    queryFn: ({ pageParam = 1 }) =>
+      duesApi.listDues({
+        search: debouncedSearch || undefined,
+        page: pageParam,
+        limit: 50,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+  });
+
+  const customers = useMemo(
+    () => duesPages?.pages.flatMap((page) => page.data) || [],
+    [duesPages]
+  );
+  const totalOutstanding = duesPages?.pages[0]?.totalOutstanding ?? 0;
+  const customersWithDues = duesPages?.pages[0]?.customersWithDues ?? 0;
+  const totalCount = duesPages?.pages[0]?.totalCount ?? 0;
 
   const loadDues = async () => {
-    setLoading(true);
-    try {
-      const res = await duesApi.listDues({ search: search.trim() || undefined, page, limit: 50 });
-      setCustomers(res.data);
-      setTotalOutstanding(res.totalOutstanding);
-      setCustomersWithDues(res.customersWithDues);
-    } catch (err) {
-      console.error('Failed to load dues:', err);
-    } finally {
-      setLoading(false);
-    }
+    await queryClient.invalidateQueries({ queryKey: ['dues'] });
   };
 
   const openPaymentModal = (cust: CustomerDueItem) => {
@@ -233,6 +250,17 @@ export const DuesPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {/* Lazily loads the next 50 customers with dues when scrolled into view */}
+      {!loading && customers.length > 0 && (
+        <InfiniteScrollSentinel
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          fetchNextPage={fetchNextPage}
+          totalCount={totalCount}
+          currentCount={customers.length}
+        />
+      )}
 
       {/* RECEIVE PAYMENT MODAL */}
       {paymentModalOpen && selectedCustomer && (

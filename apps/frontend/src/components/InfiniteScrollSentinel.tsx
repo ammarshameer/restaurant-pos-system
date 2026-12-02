@@ -58,7 +58,7 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
           }}
         >
           <span style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
-          <span>Loading more records (50 per batch)...</span>
+          <span>Loading more records...</span>
         </div>
       )}
 

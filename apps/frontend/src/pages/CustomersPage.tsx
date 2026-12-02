@@ -1,16 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { customerApi, Customer } from '../api/customer.api';
 import { duesApi } from '../api/dues.api';
+import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 
+const CUSTOMERS_PAGE_SIZE = 50;
+
 export const CustomersPage: React.FC = () => {
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(20);
-  const [totalCount, setTotalCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [notification, setNotification] = useState<string | null>(null);
 
   // Edit / Add Customer Modal State
@@ -38,24 +38,40 @@ export const CustomersPage: React.FC = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<Customer | null>(null);
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const result = await customerApi.list({ page, limit, search });
-      setCustomers(result.data);
-      setTotalCount(result.totalCount);
-      setHasMore(result.hasMore);
-    } catch (err: any) {
-      console.error('Failed to load customers:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Debounce the search box so we don't re-query on every keystroke.
   useEffect(() => {
-    const timer = window.setTimeout(load, search ? 300 : 0);
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), search ? 300 : 0);
     return () => window.clearTimeout(timer);
-  }, [page, limit, search]);
+  }, [search]);
+
+  // Lazy-loaded customer directory: 50 records per batch, appends as you scroll.
+  const {
+    data: customerPages,
+    isLoading: loading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['customers', debouncedSearch],
+    queryFn: ({ pageParam = 1 }) =>
+      customerApi.list({
+        page: pageParam,
+        limit: CUSTOMERS_PAGE_SIZE,
+        search: debouncedSearch || undefined,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+  });
+
+  const customers = useMemo(
+    () => customerPages?.pages.flatMap((page) => page.data) || [],
+    [customerPages]
+  );
+  const totalCount = customerPages?.pages[0]?.totalCount ?? 0;
+
+  const reloadCustomers = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['customers'] });
+  };
 
   const handleOpenAddModal = () => {
     setEditingCustomer(null);
@@ -107,7 +123,7 @@ export const CustomersPage: React.FC = () => {
         setNotification(`✅ Customer "${payload.name}" created successfully.`);
       }
       setCustomerModalOpen(false);
-      load();
+      void reloadCustomers();
     } catch (error: any) {
       setFormError(error?.response?.data?.error || error?.message || 'Failed to save customer');
     } finally {
@@ -141,7 +157,7 @@ export const CustomersPage: React.FC = () => {
       });
       setNotification(`✅ Received ${formatPKR(paymentAmount)} payment for "${paymentCustomer.name}".`);
       setPaymentModalOpen(false);
-      load();
+      void reloadCustomers();
     } catch (err: any) {
       setPaymentError(err?.response?.data?.error || err?.message || 'Failed to record payment');
     } finally {
@@ -156,16 +172,14 @@ export const CustomersPage: React.FC = () => {
       setNotification(`🗑️ Customer "${customerToDelete.name}" deleted.`);
       setDeleteModalOpen(false);
       setCustomerToDelete(null);
-      load();
+      void reloadCustomers();
     } catch (err: any) {
       setNotification(`⚠️ ${err?.response?.data?.error || 'Failed to delete customer'}`);
     }
   };
 
-  const pageCount = Math.max(1, Math.ceil(totalCount / limit));
-
   return (
-    <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="page-container" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Toast Notification */}
       {notification && (
         <div
@@ -199,10 +213,7 @@ export const CustomersPage: React.FC = () => {
             type="text"
             className="form-input"
             value={search}
-            onChange={(e) => {
-              setPage(1);
-              setSearch(e.target.value);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="🔍 Search name, phone, or email..."
             style={{ minWidth: '260px', padding: '8px 12px', fontSize: '13px' }}
           />
@@ -327,59 +338,16 @@ export const CustomersPage: React.FC = () => {
           </div>
         )}
 
-        {/* Pagination Bar */}
-        <div
-          style={{
-            padding: '12px 16px',
-            borderTop: '1px solid var(--border-color)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            fontSize: '13px',
-          }}
-        >
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <span>Per page:</span>
-            <select
-              value={limit}
-              onChange={(e) => {
-                setPage(1);
-                setLimit(Number(e.target.value));
-              }}
-              style={{
-                padding: '4px 8px',
-                borderRadius: '6px',
-                border: '1px solid var(--border-color)',
-                background: 'var(--bg-primary)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="10">10</option>
-              <option value="20">20</option>
-              <option value="50">50</option>
-            </select>
-            <span style={{ color: 'var(--text-muted)' }}>Total: {totalCount} customers</span>
-          </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <button
-              className="btn btn-secondary btn-sm"
-              disabled={page === 1}
-              onClick={() => setPage(page - 1)}
-            >
-              Previous
-            </button>
-            <span>
-              Page {page} of {pageCount}
-            </span>
-            <button
-              className="btn btn-secondary btn-sm"
-              disabled={!hasMore}
-              onClick={() => setPage(page + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        {/* Lazily loads the next 50 customers when scrolled into view */}
+        {!loading && customers.length > 0 && (
+          <InfiniteScrollSentinel
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+            totalCount={totalCount}
+            currentCount={customers.length}
+          />
+        )}
       </div>
 
       {/* Add / Edit Customer Modal */}

@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
-import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { Order, OrderItem, updateOrder, removeOrder, addOrder, updatePaymentStatus } from '../store/slices/orderSlice';
 import { MenuItem } from '../store/slices/menuSlice';
 import { ReceiptModal, ReceiptData } from '../components/ReceiptModal';
 import { orderApi } from '../api/order.api';
 import { paymentApi } from '../api/payment.api';
+import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
@@ -51,12 +52,7 @@ export const SaleInvoicesPage: React.FC = () => {
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID'>('ALL');
   const [dateRange, setDateRange] = useState<InvoiceDateRange>('all');
   const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 20;
-
-  useEffect(() => {
-    setPage(1);
-  }, [selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate]);
+  const PAGE_SIZE = 50;
 
   const dateRangeBounds = useMemo(() => {
     if (dateRange === 'all') return null;
@@ -119,12 +115,19 @@ export const SaleInvoicesPage: React.FC = () => {
   // Toast alert
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Paginated Query: 20 records per page
-  const { data, isLoading, isFetching } = useQuery({
-    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate, page],
-    queryFn: () =>
+  // Infinite Query: lazily loads 50 invoices per batch as the list scrolls.
+  const {
+    data,
+    isLoading,
+    isFetching,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate],
+    queryFn: ({ pageParam = 1 }) =>
       orderApi.getOrdersPaginated({
-        page,
+        page: pageParam,
         limit: PAGE_SIZE,
         orderType: selectedOrderType !== 'ALL' ? selectedOrderType : undefined,
         paymentStatus: selectedPaymentStatus !== 'ALL' ? selectedPaymentStatus : undefined,
@@ -132,12 +135,12 @@ export const SaleInvoicesPage: React.FC = () => {
         startDate: dateRangeBounds?.start.toISOString(),
         endDate: dateRangeBounds?.end.toISOString(),
       }),
-    placeholderData: keepPreviousData,
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
   });
 
-  const orders = useMemo(() => data?.data || [], [data]);
-  const totalCount = data?.totalCount ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const orders = useMemo(() => data?.pages.flatMap((page) => page.data) || [], [data]);
+  const totalCount = data?.pages[0]?.totalCount ?? 0;
 
   // Real-time WebSocket updates: refresh/update active page cache
   useEffect(() => {
@@ -147,15 +150,21 @@ export const SaleInvoicesPage: React.FC = () => {
 
     const handleNewOrder = (incoming: any) => {
       queryClient.setQueriesData({ queryKey: ['orders'] }, (oldData: any) => {
-        if (!oldData || !Array.isArray(oldData.data)) return oldData;
-        if (oldData.page !== 1) {
-          return { ...oldData, totalCount: (oldData.totalCount || 0) + 1 };
+        if (!oldData || !Array.isArray(oldData.pages) || oldData.pages.length === 0) return oldData;
+        if (oldData.pages.some((page: any) => page.data.some((o: any) => o.id === incoming.id))) {
+          return oldData;
         }
-        if (oldData.data.some((o: any) => o.id === incoming.id)) return oldData;
+        const firstPage = oldData.pages[0];
         return {
           ...oldData,
-          data: [incoming, ...oldData.data].slice(0, PAGE_SIZE),
-          totalCount: (oldData.totalCount || 0) + 1,
+          pages: [
+            {
+              ...firstPage,
+              data: [incoming, ...firstPage.data].slice(0, PAGE_SIZE),
+              totalCount: (firstPage.totalCount || 0) + 1,
+            },
+            ...oldData.pages.slice(1),
+          ],
         };
       });
       dispatch(addOrder(incoming));
@@ -163,10 +172,13 @@ export const SaleInvoicesPage: React.FC = () => {
 
     const handleUpdatedOrder = (incoming: any) => {
       queryClient.setQueriesData({ queryKey: ['orders'] }, (oldData: any) => {
-        if (!oldData || !Array.isArray(oldData.data)) return oldData;
+        if (!oldData || !Array.isArray(oldData.pages)) return oldData;
         return {
           ...oldData,
-          data: oldData.data.map((o: any) => (o.id === incoming.id ? { ...o, ...incoming } : o)),
+          pages: oldData.pages.map((page: any) => ({
+            ...page,
+            data: page.data.map((o: any) => (o.id === incoming.id ? { ...o, ...incoming } : o)),
+          })),
         };
       });
       dispatch(updateOrder(incoming));
@@ -204,8 +216,8 @@ export const SaleInvoicesPage: React.FC = () => {
 
   const fallbackDeliveryCharges = orders.reduce((sum, o) => sum + Number(o.deliveryCharge || 0), 0);
   const fallbackDeliveryOrdersCount = orders.filter((o) => Number(o.deliveryCharge || 0) > 0).length;
-  const totalDeliveryCharges = data?.totalDeliveryCharges ?? fallbackDeliveryCharges;
-  const deliveryOrdersCount = data?.deliveryOrdersCount ?? fallbackDeliveryOrdersCount;
+  const totalDeliveryCharges = data?.pages[0]?.totalDeliveryCharges ?? fallbackDeliveryCharges;
+  const deliveryOrdersCount = data?.pages[0]?.deliveryOrdersCount ?? fallbackDeliveryOrdersCount;
 
   const handleOpenReceipt = (order: Order) => {
     const isDineIn = order.orderType === 'DINE_IN';
@@ -646,7 +658,7 @@ export const SaleInvoicesPage: React.FC = () => {
             🧾
           </div>
           <div>
-            <div className="stat-val">{orders.length}</div>
+            <div className="stat-val">{totalCount}</div>
             <div className="stat-label">Total Invoices</div>
           </div>
         </div>
@@ -945,14 +957,9 @@ export const SaleInvoicesPage: React.FC = () => {
         </table>
       </div>
 
-      {/* Pagination Controls (20 records per page) */}
+      {/* Lazily loads the next 50 invoices when scrolled into view */}
       <div
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
           marginTop: '16px',
           padding: '12px 16px',
           background: 'var(--bg-secondary)',
@@ -960,57 +967,20 @@ export const SaleInvoicesPage: React.FC = () => {
           border: '1px solid var(--border-color)',
         }}
       >
-        <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+        <div style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center' }}>
           {totalCount === 0
             ? 'No Sale Invoices found'
-            : `Showing ${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, totalCount)} of ${totalCount} invoices (Page ${page} of ${totalPages})`}
-          {isFetching && !isLoading && <span style={{ marginLeft: '8px', color: 'var(--text-muted)' }}>Updating…</span>}
+            : `Showing ${orders.length} of ${totalCount} invoices`}
+          {isFetching && !isLoading && orders.length > 0 && (
+            <span style={{ marginLeft: '8px', color: 'var(--text-muted)' }}>Updating…</span>
+          )}
         </div>
-
-        {totalPages > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              ← Prev
-            </button>
-
-            {Array.from({ length: totalPages }, (_, i) => i + 1)
-              .filter((p) => p === 1 || p === totalPages || Math.abs(p - page) <= 2)
-              .reduce<Array<number | 'ellipsis'>>((acc, p, idx, arr) => {
-                if (idx > 0 && p - arr[idx - 1] > 1) acc.push('ellipsis');
-                acc.push(p);
-                return acc;
-              }, [])
-              .map((item, idx) =>
-                item === 'ellipsis' ? (
-                  <span key={`e-${idx}`} style={{ padding: '0 6px', color: 'var(--text-muted)' }}>
-                    …
-                  </span>
-                ) : (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`btn btn-sm ${page === item ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setPage(item)}
-                  >
-                    {item}
-                  </button>
-                )
-              )}
-
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next →
-            </button>
-          </div>
+        {!isLoading && orders.length > 0 && (
+          <InfiniteScrollSentinel
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+          />
         )}
       </div>
 

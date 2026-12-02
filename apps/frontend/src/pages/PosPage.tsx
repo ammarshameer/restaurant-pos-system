@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { addOrder, updateOrder, setCurrentOrder } from '../store/slices/orderSlice';
-import { MenuItem, setMenuItems } from '../store/slices/menuSlice';
+import { MenuItem } from '../store/slices/menuSlice';
 import { ReceiptModal, ReceiptData } from '../components/ReceiptModal';
+import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { socketClient } from '../lib/socket';
 import { formatPKR } from '../utils/format';
 import { menuApi } from '../api/menu.api';
@@ -59,27 +60,27 @@ export const PosPage: React.FC = () => {
   const canViewDeals = usePermission('deals.view');
   const dealsEnabled = authUser?.features?.includes('deals') ?? true;
   const canUseDeals = canViewDeals && dealsEnabled;
-  const menuItems = useSelector((state: RootState) => state.menu.items);
   const menuCategories = useSelector((state: RootState) => state.menu.categories);
   const [deals, setDeals] = useState<Deal[]>([]);
 
-  // Sync menu items & active deals from Database on mount. Staff without
-  // deals.view must not trigger a deals request they cannot authorize.
+  // Sync active deals from the database on mount. Staff without deals.view
+  // must not trigger a deals request they cannot authorize.
   useEffect(() => {
-    const fetchDbData = async () => {
-      try {
-        const [dbItems, activeDeals] = await Promise.all([
-          canViewMenu ? menuApi.getMenu() : Promise.resolve([]),
-          canUseDeals ? dealApi.getActiveDeals() : Promise.resolve([]),
-        ]);
-        dispatch(setMenuItems(Array.isArray(dbItems) ? dbItems : []));
-        setDeals(Array.isArray(activeDeals) ? activeDeals : []);
-      } catch (err) {
-        console.warn('Failed to load menu or deals:', err);
-      }
+    let cancelled = false;
+    if (!canUseDeals) {
+      setDeals([]);
+      return;
+    }
+    dealApi
+      .getActiveDeals()
+      .then((activeDeals) => {
+        if (!cancelled) setDeals(Array.isArray(activeDeals) ? activeDeals : []);
+      })
+      .catch((err) => console.warn('Failed to load deals:', err));
+    return () => {
+      cancelled = true;
     };
-    fetchDbData();
-  }, [dispatch, canViewMenu, canUseDeals]);
+  }, [canUseDeals]);
 
   // Order Type state: DINE_IN | TAKE_AWAY | DELIVERY
   const [orderType, setOrderType] = useState<OrderType>('DINE_IN');
@@ -187,6 +188,41 @@ export const PosPage: React.FC = () => {
     if (!canUseDeals && isDealsTab) setSelectedCategory('All');
   }, [canUseDeals, isDealsTab]);
 
+  // Debounce the POS menu search so we only query the server after typing stops.
+  const [menuSearch, setMenuSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMenuSearch(searchQuery.trim()), searchQuery ? 300 : 0);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Lazy-loaded POS menu: 50 dishes per batch, filtered server-side by category
+  // and search. The next batch is fetched only when the grid is scrolled.
+  const {
+    data: menuData,
+    isLoading: menuLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['pos-menu-items', selectedCategory, menuSearch],
+    queryFn: ({ pageParam = 1 }) =>
+      menuApi.getMenuItemsPaginated({
+        page: pageParam,
+        limit: 50,
+        category: selectedCategory !== 'All' && !isDealsTab ? selectedCategory : undefined,
+        search: menuSearch || undefined,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    enabled: canViewMenu && !isDealsTab,
+  });
+
+  const menuItems = useMemo(
+    () => menuData?.pages.flatMap((page) => page.data) || [],
+    [menuData]
+  );
+  const totalMenuCount = menuData?.pages[0]?.totalCount ?? 0;
+
   const filteredDeals = canUseDeals
     ? deals.filter((deal) => {
         const matchesCategory = selectedCategory === 'All' || isDealsTab;
@@ -200,16 +236,7 @@ export const PosPage: React.FC = () => {
       })
     : [];
 
-  const filteredItems = isDealsTab
-    ? []
-    : menuItems.filter((item) => {
-        const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
-        const matchesSearch =
-          item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          item.category.toLowerCase().includes(searchQuery.toLowerCase());
-        return matchesCategory && matchesSearch;
-      });
+  const filteredItems = isDealsTab ? [] : menuItems;
 
   const addToCart = (item: MenuItem) => {
     if (item.is86d) {
@@ -1054,11 +1081,20 @@ export const PosPage: React.FC = () => {
                 color: 'var(--text-muted)',
               }}
             >
-              <div style={{ fontSize: '40px', marginBottom: '8px' }}>🍽️</div>
-              <div style={{ fontWeight: 700, fontSize: '16px' }}>No menu items or deals match your filter</div>
-              <div style={{ fontSize: '13px', marginTop: '4px' }}>
-                Manage dishes in "Menu & Recipes" or combo packages in "Deals & Combos".
-              </div>
+              {menuLoading && !isDealsTab ? (
+                <>
+                  <div style={{ fontSize: '40px', marginBottom: '8px' }}>⏳</div>
+                  <div style={{ fontWeight: 700, fontSize: '16px' }}>Loading menu items…</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: '40px', marginBottom: '8px' }}>🍽️</div>
+                  <div style={{ fontWeight: 700, fontSize: '16px' }}>No menu items or deals match your filter</div>
+                  <div style={{ fontSize: '13px', marginTop: '4px' }}>
+                    Manage dishes in "Menu & Recipes" or combo packages in "Deals & Combos".
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <>
@@ -1298,6 +1334,17 @@ export const PosPage: React.FC = () => {
             </>
           )}
         </div>
+
+        {/* Lazily loads the next 50 dishes when the grid is scrolled */}
+        {!isDealsTab && !menuLoading && filteredItems.length > 0 && (
+          <InfiniteScrollSentinel
+            hasNextPage={hasNextPage}
+            isFetchingNextPage={isFetchingNextPage}
+            fetchNextPage={fetchNextPage}
+            totalCount={totalMenuCount}
+            currentCount={filteredItems.length}
+          />
+        )}
       </div>
 
       {/* Cart & Settlement Sidebar */}

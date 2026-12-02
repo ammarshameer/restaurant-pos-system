@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { customerApi, Customer } from '../api/customer.api';
+import { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 
 export interface CustomerPickerValue {
@@ -43,40 +45,47 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [customers, setCustomers] = useState<Customer[]>([]);
 
   const trimmedName = name.trim();
   const trimmedPhone = phone.trim();
+
+  // Debounce so typing does not trigger a request on every keystroke.
+  const rawQuery =
+    trimmedName.length >= 2 ? trimmedName : trimmedPhone.length >= 2 ? trimmedPhone : '';
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(rawQuery), rawQuery ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [rawQuery]);
+
+  // Infinite (lazy-loaded) customer list: 20 records per batch.
+  const {
+    data: customerPages,
+    isLoading: loading,
+    isFetching,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ['customer-picker', query],
+    queryFn: ({ pageParam = 1 }) =>
+      customerApi.list({ search: query || undefined, page: pageParam, limit: 20 }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    enabled: open,
+    staleTime: 30_000,
+  });
+
+  const customers = useMemo(
+    () => customerPages?.pages.flatMap((page) => page.data) || [],
+    [customerPages]
+  );
 
   const selectedCustomer = useMemo(
     () => customers.find((customer) => customer.id === selectedCustomerId) || null,
     [customers, selectedCustomerId]
   );
-
-  // Load customers whenever the dropdown opens or the search text changes.
-  useEffect(() => {
-    if (!open) return;
-    const query =
-      trimmedName.length >= 2 ? trimmedName : trimmedPhone.length >= 2 ? trimmedPhone : '';
-    let cancelled = false;
-    setLoading(true);
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await customerApi.list({ search: query || undefined, limit: 10 });
-        if (!cancelled) setCustomers(result.data);
-      } catch {
-        if (!cancelled) setCustomers([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }, query ? 250 : 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, trimmedName, trimmedPhone]);
 
   // Close on outside click / Escape.
   useEffect(() => {
@@ -116,6 +125,7 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
 
   const canCreate = trimmedName.length > 0 && !exactMatch;
   const showDropdown = open;
+  const searching = loading || (isFetching && customers.length === 0);
 
   const handleSelect = (customer: Customer) => {
     onChange({
@@ -263,9 +273,10 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
             border: '1px solid var(--border-color)',
             borderRadius: '10px',
             boxShadow: 'var(--shadow-lg, 0 12px 30px rgba(0,0,0,0.35))',
-            overflow: 'hidden',
-            maxHeight: '300px',
+            overflowX: 'hidden',
             overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            maxHeight: 'min(320px, 60vh)',
           }}
         >
           <div
@@ -282,19 +293,19 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
             Existing Customers
           </div>
 
-          {loading && (
+          {searching && (
             <div style={{ padding: '10px 12px', fontSize: '12px', color: 'var(--text-muted)' }}>
               Searching…
             </div>
           )}
 
-          {!loading && customers.length === 0 && (
+          {!searching && customers.length === 0 && (
             <div style={{ padding: '10px 12px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {trimmedName || trimmedPhone ? 'No matching customer.' : 'No customers yet.'}
             </div>
           )}
 
-          {!loading &&
+          {!searching &&
             customers.map((customer) => {
               const selected = customer.id === selectedCustomerId;
               const isExact = exactMatch?.id === customer.id;
@@ -355,6 +366,15 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
                 </button>
               );
             })}
+
+          {!searching && customers.length > 0 && (
+            <InfiniteScrollSentinel
+              hasNextPage={hasNextPage}
+              isFetchingNextPage={isFetchingNextPage}
+              fetchNextPage={fetchNextPage}
+              className="customer-picker-sentinel"
+            />
+          )}
 
           {canCreate && (
             <button
