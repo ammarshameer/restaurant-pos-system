@@ -127,12 +127,12 @@ export const orderApi = {
     startDate?: string;
     endDate?: string;
     restaurantId?: string;
-  }): Promise<PaginatedResponse<Order> & { totalDeliveryCharges?: number; deliveryOrdersCount?: number }> => {
+  }): Promise<PaginatedResponse<Order> & { totalDeliveryCharges?: number; deliveryOrdersCount?: number; totalServiceCharges?: number; serviceOrdersCount?: number }> => {
     let restaurantId: string;
     try {
       restaurantId = getTenantRestaurantId(params?.restaurantId);
     } catch {
-      return { data: [], page: 1, limit: 50, totalCount: 0, hasMore: false, totalDeliveryCharges: 0, deliveryOrdersCount: 0 };
+      return { data: [], page: 1, limit: 50, totalCount: 0, hasMore: false, totalDeliveryCharges: 0, deliveryOrdersCount: 0, totalServiceCharges: 0, serviceOrdersCount: 0 };
     }
     try {
       const res: any = await api.get(`/orders/restaurant/${restaurantId}`, {
@@ -155,6 +155,8 @@ export const orderApi = {
           hasMore: Boolean(res.hasMore),
           totalDeliveryCharges: typeof res.totalDeliveryCharges === 'number' ? res.totalDeliveryCharges : undefined,
           deliveryOrdersCount: typeof res.deliveryOrdersCount === 'number' ? res.deliveryOrdersCount : undefined,
+          totalServiceCharges: typeof res.totalServiceCharges === 'number' ? res.totalServiceCharges : undefined,
+          serviceOrdersCount: typeof res.serviceOrdersCount === 'number' ? res.serviceOrdersCount : undefined,
         };
       }
       if (Array.isArray(res)) {

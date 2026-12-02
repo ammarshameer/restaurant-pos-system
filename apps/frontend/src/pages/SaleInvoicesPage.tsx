@@ -43,6 +43,7 @@ export const SaleInvoicesPage: React.FC = () => {
   const menuItems = useSelector((state: RootState) => state.menu.items);
   const authUser = useSelector((state: RootState) => state.auth.user);
   const canViewDeliveryCharges = Boolean(authUser?.features?.includes('delivery_charges'));
+  const canViewServiceCharges = Boolean(authUser?.features?.includes('service_charges'));
   const canUpdateOrders = usePermission('orders.update');
   const canCancelOrders = usePermission('orders.cancel');
   const canApplyDiscount = usePermission('orders.discount');
@@ -218,6 +219,11 @@ export const SaleInvoicesPage: React.FC = () => {
   const fallbackDeliveryOrdersCount = orders.filter((o) => Number(o.deliveryCharge || 0) > 0).length;
   const totalDeliveryCharges = data?.pages[0]?.totalDeliveryCharges ?? fallbackDeliveryCharges;
   const deliveryOrdersCount = data?.pages[0]?.deliveryOrdersCount ?? fallbackDeliveryOrdersCount;
+
+  const fallbackServiceCharges = orders.reduce((sum, o) => sum + Number(o.serviceCharge || 0), 0);
+  const fallbackServiceOrdersCount = orders.filter((o) => Number(o.serviceCharge || 0) > 0).length;
+  const totalServiceCharges = data?.pages[0]?.totalServiceCharges ?? fallbackServiceCharges;
+  const serviceOrdersCount = data?.pages[0]?.serviceOrdersCount ?? fallbackServiceOrdersCount;
 
   const handleOpenReceipt = (order: Order) => {
     const isDineIn = order.orderType === 'DINE_IN';
@@ -701,6 +707,18 @@ export const SaleInvoicesPage: React.FC = () => {
             <div>
               <div className="stat-val" style={{ color: '#f59e0b' }}>{formatPKR(totalDeliveryCharges)}</div>
               <div className="stat-label">Delivery Charges ({deliveryOrdersCount} orders)</div>
+            </div>
+          </div>
+        )}
+
+        {canViewServiceCharges && (
+          <div className="stat-card">
+            <div className="stat-icon" style={{ background: 'rgba(168, 85, 247, 0.15)', color: '#a855f7' }}>
+              🛎️
+            </div>
+            <div>
+              <div className="stat-val" style={{ color: '#a855f7' }}>{formatPKR(totalServiceCharges)}</div>
+              <div className="stat-label">Service Charges ({serviceOrdersCount} orders)</div>
             </div>
           </div>
         )}

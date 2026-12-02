@@ -687,7 +687,7 @@ export class OrderService {
       ];
     }
 
-    const [totalCount, orders, deliveryAgg, deliveryOrdersCount] = await Promise.all([
+    const [totalCount, orders, chargesAgg, deliveryOrdersCount, serviceOrdersCount] = await Promise.all([
       prisma.order.count({ where: whereClause }),
       prisma.order.findMany({
         where: whereClause,
@@ -721,7 +721,7 @@ export class OrderService {
       }),
       prisma.order.aggregate({
         where: whereClause,
-        _sum: { deliveryCharge: true },
+        _sum: { deliveryCharge: true, serviceCharge: true },
       }),
       prisma.order.count({
         where: {
@@ -729,10 +729,17 @@ export class OrderService {
           deliveryCharge: { gt: 0 },
         },
       }),
+      prisma.order.count({
+        where: {
+          ...whereClause,
+          serviceCharge: { gt: 0 },
+        },
+      }),
     ]);
 
     const hasMore = page * limit < totalCount;
-    const totalDeliveryCharges = Number((deliveryAgg._sum.deliveryCharge || 0).toFixed(2));
+    const totalDeliveryCharges = Number((chargesAgg._sum.deliveryCharge || 0).toFixed(2));
+    const totalServiceCharges = Number((chargesAgg._sum.serviceCharge || 0).toFixed(2));
 
     return {
       data: orders,
@@ -742,6 +749,8 @@ export class OrderService {
       hasMore,
       totalDeliveryCharges,
       deliveryOrdersCount,
+      totalServiceCharges,
+      serviceOrdersCount,
     };
   }
 

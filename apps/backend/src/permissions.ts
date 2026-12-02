@@ -51,6 +51,7 @@ export const FEATURES = [
   'payments',
   'invoices',
   'delivery_charges',
+  'service_charges',
   'menu',
   'deals',
   'inventory',
