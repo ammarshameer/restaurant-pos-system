@@ -38,6 +38,10 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: false,
       retry: 1,
+      // Treat data as fresh for a minute so navigating away and back does
+      // not refetch everything from the server on every visit. Queries that
+      // need fresher or staler data set their own staleTime.
+      staleTime: 60_000,
     },
   },
 });

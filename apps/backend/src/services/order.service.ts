@@ -694,14 +694,29 @@ export class OrderService {
         skip,
         take: limit,
         include: {
+          // List consumers (Sale Invoices, Analytics) read item scalars plus
+          // only the *names* of the linked menu item / deal and deal
+          // component names. Selecting just those keeps the full menu-item
+          // and deal records (cost, images, timestamps…) out of every row.
           items: {
             include: {
-              menuItem: true,
+              menuItem: {
+                select: { id: true, name: true },
+              },
               deal: {
-                include: {
+                select: {
+                  id: true,
+                  name: true,
+                  price: true,
                   items: {
-                    include: {
-                      menuItem: true,
+                    select: {
+                      id: true,
+                      dealId: true,
+                      menuItemId: true,
+                      quantity: true,
+                      menuItem: {
+                        select: { id: true, name: true },
+                      },
                     },
                   },
                 },

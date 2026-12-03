@@ -97,6 +97,8 @@ export const MenuPage: React.FC = () => {
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    // Menu data changes rarely; avoid refetching it on every visit.
+    staleTime: 300_000,
   });
 
   const filteredItems = useMemo(() => {
