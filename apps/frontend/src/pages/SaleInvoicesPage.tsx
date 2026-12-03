@@ -8,6 +8,7 @@ import { ReceiptModal, ReceiptData } from '../components/ReceiptModal';
 import { orderApi } from '../api/order.api';
 import { paymentApi } from '../api/payment.api';
 import { settingsApi } from '../api/settings.api';
+import { dealApi } from '../api/deal.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
@@ -48,6 +49,11 @@ export const SaleInvoicesPage: React.FC = () => {
     queryKey: ['business-branding'],
     queryFn: () => settingsApi.getBranding(),
     staleTime: 30_000,
+  });
+  const { data: activeDeals = [] } = useQuery({
+    queryKey: ['deals', 'active'],
+    queryFn: () => dealApi.getActiveDeals(),
+    staleTime: 60_000,
   });
   const businessDayStartHour = branding?.businessDayStartHour ?? authUser?.businessDayStartHour ?? 0;
   const canViewDeliveryCharges = Boolean(authUser?.features?.includes('delivery_charges'));
@@ -272,7 +278,9 @@ export const SaleInvoicesPage: React.FC = () => {
     setEditServiceChargeAmount(order.serviceCharge !== undefined ? order.serviceCharge : 0);
     setEditDeliveryChargeAmount(order.deliveryCharge !== undefined ? order.deliveryCharge : (order.orderType === 'DELIVERY' ? 150 : 0));
     setEditItems(order.items ? JSON.parse(JSON.stringify(order.items)) : []);
-    setSelectedMenuItemToAdd(menuItems[0]?.id || '');
+    setSelectedMenuItemToAdd(
+      menuItems[0]?.id ? `menu:${menuItems[0].id}` : activeDeals[0]?.id ? `deal:${activeDeals[0].id}` : ''
+    );
     setPaymentClientId(`invoice-remaining-${order.id}-${Date.now()}`);
     setPayingRemaining(false);
     setEditModalOpen(true);
@@ -308,14 +316,50 @@ export const SaleInvoicesPage: React.FC = () => {
   };
 
   const handleAddItemToInvoice = () => {
-    const itemToAdd = menuItems.find((m) => m.id === selectedMenuItemToAdd);
+    if (!selectedMenuItemToAdd) return;
+
+    if (selectedMenuItemToAdd.startsWith('deal:')) {
+      const dealId = selectedMenuItemToAdd.slice(5);
+      const dealToAdd = activeDeals.find((d) => d.id === dealId);
+      if (!dealToAdd) return;
+
+      setEditItems((prev) => {
+        const existing = prev.find((i) => i.dealId === dealToAdd.id);
+        if (existing) {
+          return prev.map((i) =>
+            i.dealId === dealToAdd.id ? { ...i, quantity: i.quantity + 1 } : i
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `oi-${Math.random().toString(36).substring(2, 7)}`,
+            dealId: dealToAdd.id,
+            isDeal: true,
+            dealComponents: dealToAdd.items?.map(
+              (di) => `${di.quantity}x ${di.menuItem?.name || 'Item'}`
+            ),
+            name: dealToAdd.name,
+            quantity: 1,
+            price: dealToAdd.price,
+            unitPrice: dealToAdd.price,
+          },
+        ];
+      });
+      return;
+    }
+
+    const menuId = selectedMenuItemToAdd.startsWith('menu:')
+      ? selectedMenuItemToAdd.slice(5)
+      : selectedMenuItemToAdd;
+    const itemToAdd = menuItems.find((m) => m.id === menuId);
     if (!itemToAdd) return;
 
     setEditItems((prev) => {
-      const existing = prev.find((i) => i.menuItemId === itemToAdd.id);
+      const existing = prev.find((i) => i.menuItemId === itemToAdd.id && !i.dealId);
       if (existing) {
         return prev.map((i) =>
-          i.menuItemId === itemToAdd.id ? { ...i, quantity: i.quantity + 1 } : i
+          i.menuItemId === itemToAdd.id && !i.dealId ? { ...i, quantity: i.quantity + 1 } : i
         );
       }
       return [
@@ -1115,7 +1159,7 @@ export const SaleInvoicesPage: React.FC = () => {
                     <h4 style={{ fontSize: '14px', fontWeight: 800 }}>Invoice Items ({editItems.length})</h4>
                   </div>
 
-                  {/* Add dish dropdown */}
+                  {/* Add dish or deal dropdown */}
                   <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
                     <select
                       className="form-select"
@@ -1123,16 +1167,28 @@ export const SaleInvoicesPage: React.FC = () => {
                       value={selectedMenuItemToAdd}
                       onChange={(e) => setSelectedMenuItemToAdd(e.target.value)}
                     >
-                      {menuItems.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name} ({m.category}) - {formatPKR(m.price)}
-                        </option>
-                      ))}
+                      {activeDeals.length > 0 && (
+                        <optgroup label="🎁 Deals & Combos">
+                          {activeDeals.map((d) => (
+                            <option key={`deal:${d.id}`} value={`deal:${d.id}`}>
+                              🎁 {d.name} (Deal) - {formatPKR(d.price)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      <optgroup label="🍽️ Menu Items">
+                        {menuItems.map((m) => (
+                          <option key={`menu:${m.id}`} value={`menu:${m.id}`}>
+                            {m.name} ({m.category}) - {formatPKR(m.price)}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                     <button
                       type="button"
                       className="btn btn-secondary"
                       onClick={handleAddItemToInvoice}
+                      disabled={!selectedMenuItemToAdd}
                     >
                       + Add to Invoice
                     </button>
