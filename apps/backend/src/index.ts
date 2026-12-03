@@ -2,6 +2,7 @@ import 'dotenv/config';
 import './config/secrets';
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import * as Sentry from '@sentry/node';
 import { createServer } from 'http';
@@ -102,7 +103,10 @@ if (process.env.NODE_ENV === 'production') {
 
 // Trust proxy for cloud hosting / reverse proxies
 app.set('trust proxy', 1);
-app.set('etag', false);
+// ETags stay enabled so cacheable GET responses (menu, see below) can answer
+// conditional requests with a cheap 304 instead of a full body. Routes that
+// must never be cached still send no-store, which browsers never reuse anyway.
+app.set('etag', 'weak');
 
 // Middleware
 app.use(
@@ -135,6 +139,11 @@ app.use(
     credentials: true,
   })
 );
+
+// Gzip responses (JSON menu/order payloads shrink by ~70%+). Must wrap the
+// routes, so it is registered before them; it only compresses responses
+// written after this point.
+app.use(compression());
 
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ limit: '15mb', extended: true }));
@@ -170,11 +179,21 @@ const handleHealthCheck = async (req: express.Request, res: express.Response) =>
 app.get('/health', handleHealthCheck);
 app.get('/api/health', handleHealthCheck);
 
-// Prevent browser/proxy 304 caching on dynamic API responses
-app.use('/api', (_req, res, next) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+// Cache policy for API responses:
+// - GET /api/menu/* is the one hot, slowly-changing read in the POS, so it
+//   gets a short private cache lifetime plus ETag revalidation: repeat opens
+//   inside 30s are served locally, and afterwards a conditional request can
+//   answer 304 instead of re-downloading the whole menu.
+// - Everything else (all mutations and all other routes) must never be
+//   cached, exactly as before.
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' && req.path.startsWith('/menu')) {
+    res.setHeader('Cache-Control', 'private, max-age=30, must-revalidate');
+  } else {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
   next();
 });
 

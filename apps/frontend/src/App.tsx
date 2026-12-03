@@ -29,33 +29,52 @@ import { formatPersonName } from './utils/format';
 import { PALETTE_OPTIONS } from './lib/themePalettes';
 
 // Tenant Pages
+// Login and the POS terminal are the landing experience, so they stay in the
+// main bundle. Every other page is lazy-loaded on first visit so the initial
+// download stays small and the POS opens fast.
 import LoginPage from './pages/LoginPage';
 import PosPage from './pages/PosPage';
-import SaleInvoicesPage from './pages/SaleInvoicesPage';
-import KitchenPage from './pages/KitchenPage';
-import MenuPage from './pages/MenuPage';
-import InventoryPage from './pages/InventoryPage';
-import EmployeesPage from './pages/EmployeesPage';
-import PaymentsPage from './pages/PaymentsPage';
-import AnalyticsPage from './pages/AnalyticsPage';
-import DealsPage from './pages/DealsPage';
-import RolesPage from './pages/RolesPage';
-import SettingsPage from './pages/SettingsPage';
-import OwnerProfilePage from './pages/OwnerProfilePage';
-import ForbiddenPage from './pages/ForbiddenPage';
-import FeatureNotAllowedPage from './pages/FeatureNotAllowedPage';
-import CustomersPage from './pages/CustomersPage';
-import CostingPage from './pages/CostingPage';
-import DuesPage from './pages/DuesPage';
-import { ExpensesPage } from './pages/ExpensesPage';
-import { PayrollPage } from './pages/PayrollPage';
-import { OnlineOrdersPage } from './pages/OnlineOrdersPage';
-import { WebsiteSettingsPage } from './pages/WebsiteSettingsPage';
-import { PublicMenuPage } from './pages/public/PublicMenuPage';
+
+const SaleInvoicesPage = React.lazy(() => import('./pages/SaleInvoicesPage'));
+const KitchenPage = React.lazy(() => import('./pages/KitchenPage'));
+const MenuPage = React.lazy(() => import('./pages/MenuPage'));
+const InventoryPage = React.lazy(() => import('./pages/InventoryPage'));
+const EmployeesPage = React.lazy(() => import('./pages/EmployeesPage'));
+const PaymentsPage = React.lazy(() => import('./pages/PaymentsPage'));
+const AnalyticsPage = React.lazy(() => import('./pages/AnalyticsPage'));
+const DealsPage = React.lazy(() => import('./pages/DealsPage'));
+const RolesPage = React.lazy(() => import('./pages/RolesPage'));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage'));
+const OwnerProfilePage = React.lazy(() => import('./pages/OwnerProfilePage'));
+const ForbiddenPage = React.lazy(() => import('./pages/ForbiddenPage'));
+const FeatureNotAllowedPage = React.lazy(() => import('./pages/FeatureNotAllowedPage'));
+const CustomersPage = React.lazy(() => import('./pages/CustomersPage'));
+const CostingPage = React.lazy(() => import('./pages/CostingPage'));
+const DuesPage = React.lazy(() => import('./pages/DuesPage'));
+const ExpensesPage = React.lazy(() =>
+  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const PayrollPage = React.lazy(() =>
+  import('./pages/PayrollPage').then((m) => ({ default: m.PayrollPage }))
+);
+const OnlineOrdersPage = React.lazy(() =>
+  import('./pages/OnlineOrdersPage').then((m) => ({ default: m.OnlineOrdersPage }))
+);
+const WebsiteSettingsPage = React.lazy(() =>
+  import('./pages/WebsiteSettingsPage').then((m) => ({ default: m.WebsiteSettingsPage }))
+);
+const PublicMenuPage = React.lazy(() => import('./pages/public/PublicMenuPage'));
 
 // Platform Pages
-import PlatformLoginPage from './pages/PlatformLoginPage';
-import PlatformDashboardPage from './pages/PlatformDashboardPage';
+const PlatformLoginPage = React.lazy(() => import('./pages/PlatformLoginPage'));
+const PlatformDashboardPage = React.lazy(() => import('./pages/PlatformDashboardPage'));
+
+// Shown while a lazy page chunk is being downloaded.
+const PageFallback: React.FC = () => (
+  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: 200, color: '#888', fontSize: 14 }}>
+    Loading…
+  </div>
+);
 
 export const App: React.FC = () => {
   const dispatch = useDispatch();
@@ -275,9 +294,11 @@ export const App: React.FC = () => {
   if (location.pathname.startsWith('/m/')) {
     return (
       <div className="public-menu-scroll" style={{ height: '100vh', overflowY: 'auto', overflowX: 'hidden' }}>
-        <Routes>
-          <Route path="/m/:slug" element={<PublicMenuPage />} />
-        </Routes>
+        <React.Suspense fallback={<PageFallback />}>
+          <Routes>
+            <Route path="/m/:slug" element={<PublicMenuPage />} />
+          </Routes>
+        </React.Suspense>
       </div>
     );
   }
@@ -289,7 +310,11 @@ export const App: React.FC = () => {
     if (getPlatformAccessToken()) {
       return <Navigate to="/platform" replace />;
     }
-    return <PlatformLoginPage />;
+    return (
+      <React.Suspense fallback={<PageFallback />}>
+        <PlatformLoginPage />
+      </React.Suspense>
+    );
   }
 
   if (location.pathname.startsWith('/platform')) {
@@ -297,7 +322,11 @@ export const App: React.FC = () => {
     if (!platformToken) {
       return <Navigate to="/platform/login" replace />;
     }
-    return <PlatformDashboardPage />;
+    return (
+      <React.Suspense fallback={<PageFallback />}>
+        <PlatformDashboardPage />
+      </React.Suspense>
+    );
   }
 
   // ============================================
@@ -771,6 +800,7 @@ export const App: React.FC = () => {
 
           {/* Dynamic Route Pages with Permission Checks */}
           <div className="route-container">
+            <React.Suspense fallback={<PageFallback />}>
             <Routes>
               <Route path="/" element={<Navigate to={firstPermittedRoute} replace />} />
               <Route
@@ -942,6 +972,7 @@ export const App: React.FC = () => {
               <Route path="/forbidden" element={<ForbiddenPage />} />
               <Route path="*" element={<Navigate to={firstPermittedRoute} replace />} />
             </Routes>
+            </React.Suspense>
           </div>
         </main>
       </div>

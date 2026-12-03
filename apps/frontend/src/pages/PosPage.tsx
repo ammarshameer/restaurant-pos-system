@@ -211,10 +211,14 @@ export const PosPage: React.FC = () => {
         limit: 50,
         category: selectedCategory !== 'All' && !isDealsTab ? selectedCategory : undefined,
         search: menuSearch || undefined,
+        lite: true,
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: canViewMenu && !isDealsTab,
+    // The menu changes rarely; keep it fresh for 5 minutes so switching
+    // tabs/categories does not keep re-downloading it.
+    staleTime: 300_000,
   });
 
   const menuItems = useMemo(

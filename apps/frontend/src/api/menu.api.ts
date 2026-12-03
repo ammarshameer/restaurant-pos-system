@@ -52,6 +52,7 @@ export const menuApi = {
     category?: string;
     categoryId?: string;
     restaurantId?: string;
+    lite?: boolean;
   }): Promise<PaginatedResponse<MenuItem>> => {
     try {
       const restaurantId = getTenantRestaurantId(params?.restaurantId);
@@ -61,6 +62,8 @@ export const menuApi = {
         search: params?.search || undefined,
         category: params?.category || undefined,
         categoryId: params?.categoryId || undefined,
+        // Lite responses omit ingredients/inventory records (POS grid).
+        lite: params?.lite ? 'true' : undefined,
       });
 
       if (res && Array.isArray(res.data)) {

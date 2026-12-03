@@ -41,6 +41,7 @@ export class MenuService {
       search?: string;
       category?: string;
       categoryId?: string;
+      lite?: boolean;
     }
   ) {
     if (!restaurantId || !restaurantId.trim()) {
@@ -69,27 +70,71 @@ export class MenuService {
       ];
     }
 
-    const [totalCount, items] = await Promise.all([
-      prisma.menuItem.count({ where: whereClause }),
-      prisma.menuItem.findMany({
-        where: whereClause,
-        skip,
-        take: limit,
-        include: {
-          category: true,
+    // Lite mode (used by the POS grid): only the fields the POS renders or
+    // needs to build an order — display fields, category name, availability
+    // flags and modifier groups/options. Ingredients and their full inventory
+    // records are dropped entirely; they dominate the payload and the POS
+    // never reads them. Admin menu editing keeps the default full payload.
+    const liteSelect = {
+      id: true,
+      name: true,
+      description: true,
+      categoryId: true,
+      price: true,
+      imageUrl: true,
+      isAvailable: true,
+      is86d: true,
+      preparationTime: true,
+      restaurantId: true,
+      createdAt: true,
+      updatedAt: true,
+      category: {
+        select: { id: true, name: true, displayOrder: true, restaurantId: true },
+      },
+      modifiers: {
+        select: {
+          id: true,
+          name: true,
+          minSelections: true,
+          maxSelections: true,
+          isRequired: true,
+          menuItemId: true,
           modifiers: {
-            include: {
-              modifiers: true,
-            },
-          },
-          ingredients: {
-            include: {
-              inventoryItem: true,
-            },
+            select: { id: true, name: true, price: true, modifierGroupId: true },
           },
         },
-        orderBy: { name: 'asc' },
-      }),
+      },
+    } as const;
+
+    const [totalCount, items] = await Promise.all([
+      prisma.menuItem.count({ where: whereClause }),
+      options?.lite
+        ? prisma.menuItem.findMany({
+            where: whereClause,
+            skip,
+            take: limit,
+            select: liteSelect,
+            orderBy: { name: 'asc' },
+          })
+        : prisma.menuItem.findMany({
+            where: whereClause,
+            skip,
+            take: limit,
+            include: {
+              category: true,
+              modifiers: {
+                include: {
+                  modifiers: true,
+                },
+              },
+              ingredients: {
+                include: {
+                  inventoryItem: true,
+                },
+              },
+            },
+            orderBy: { name: 'asc' },
+          }),
     ]);
 
     const hasMore = page * limit < totalCount;

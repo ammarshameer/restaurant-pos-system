@@ -31,6 +31,7 @@ router.get('/items', requirePermission('menu.view'), async (req: AuthRequest, re
     const search = req.query.search as string;
     const category = req.query.category as string;
     const categoryId = req.query.categoryId as string;
+    const lite = req.query.lite === 'true';
 
     const result = await menuService.getMenuItems(restaurantId, {
       page,
@@ -38,6 +39,7 @@ router.get('/items', requirePermission('menu.view'), async (req: AuthRequest, re
       search,
       category,
       categoryId,
+      lite,
     });
     res.json(result);
   } catch (error) {
@@ -53,6 +55,7 @@ router.get('/restaurant/:restaurantId/items', requirePermission('menu.view'), as
     const search = req.query.search as string;
     const category = req.query.category as string;
     const categoryId = req.query.categoryId as string;
+    const lite = req.query.lite === 'true';
 
     const result = await menuService.getMenuItems(restaurantId, {
       page,
@@ -60,6 +63,7 @@ router.get('/restaurant/:restaurantId/items', requirePermission('menu.view'), as
       search,
       category,
       categoryId,
+      lite,
     });
     res.json(result);
   } catch (error) {
@@ -77,6 +81,7 @@ router.get('/restaurant/:restaurantId', requirePermission('menu.view'), async (r
       const search = req.query.search as string;
       const category = req.query.category as string;
       const categoryId = req.query.categoryId as string;
+      const lite = req.query.lite === 'true';
 
       const result = await menuService.getMenuItems(restaurantId, {
         page,
@@ -84,6 +89,7 @@ router.get('/restaurant/:restaurantId', requirePermission('menu.view'), async (r
         search,
         category,
         categoryId,
+        lite,
       });
       return res.json(result);
     }
