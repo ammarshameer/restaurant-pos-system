@@ -619,3 +619,26 @@ CREATE INDEX "AuditLog_orderNumber_idx" ON "AuditLog"("orderNumber");
 
 -- AddForeignKey
 ALTER TABLE "AuditLog" ADD CONSTRAINT "AuditLog_restaurantId_fkey" FOREIGN KEY ("restaurantId") REFERENCES "Restaurant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Post-delta migrations: columns added to prisma/schema.prisma by migrations
+-- dated after this delta was generated (2026-11-18) were missing here, so a
+-- legacy database upgraded with this delta drifted from the current schema
+-- (e.g. the backfill crashed with P2022 on Restaurant.businessDayStartHour).
+-- Added below, mirroring the migration that introduced each column:
+--   20261123100000_add_employee_logo            -> Employee.logoUrl
+--   20261125123000_add_order_discount           -> Order.discountPercent / discountAmount
+--   20261130110000_add_employee_secondary_phone -> Employee.secondaryPhone
+--   20261202120000_add_business_day_start_hour  -> Restaurant.businessDayStartHour
+-- (Schema-only, like the rest of this delta; the data backfills in those
+-- migrations are not part of the schema upgrade.)
+
+-- AlterTable
+ALTER TABLE "Employee" ADD COLUMN     "logoUrl" TEXT,
+ADD COLUMN     "secondaryPhone" TEXT;
+
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN     "discountAmount" DOUBLE PRECISION NOT NULL DEFAULT 0,
+ADD COLUMN     "discountPercent" DOUBLE PRECISION NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Restaurant" ADD COLUMN     "businessDayStartHour" INTEGER NOT NULL DEFAULT 0;
