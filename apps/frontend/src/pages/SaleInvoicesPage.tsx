@@ -13,10 +13,14 @@ import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
-import { getAccessToken } from '../lib/session';
+import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
+import { listOutbox } from '../lib/offline/db';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
+
+/** A server invoice, or a locally queued offline sale awaiting sync. */
+type InvoiceRow = Order & { pendingSync?: boolean; tempNumber?: string };
 
 function toInputDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
@@ -126,8 +130,85 @@ export const SaleInvoicesPage: React.FC = () => {
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
   });
 
-  const orders = useMemo(() => data?.pages.flatMap((page) => page.data) || [], [data]);
-  const totalCount = data?.pages[0]?.totalCount ?? 0;
+  const serverOrders = useMemo(() => data?.pages.flatMap((page) => page.data) || [], [data]);
+  const serverTotalCount = data?.pages[0]?.totalCount ?? 0;
+
+  // ---- Offline sales awaiting sync (read-only merge) ----------------------
+  const [pendingInvoices, setPendingInvoices] = useState<InvoiceRow[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadPending = async () => {
+      const restaurantId = getCurrentRestaurantId();
+      if (!restaurantId) return;
+      const entries = await listOutbox(restaurantId).catch(() => []);
+      if (cancelled) return;
+      const rows: InvoiceRow[] = entries.map((entry) => {
+        const p: any = entry.payload || {};
+        const paid = entry.payment ? entry.payment.amount : Number(p.totalPaid || 0);
+        return {
+          ...p,
+          id: p.id || entry.clientRef,
+          orderNumber: entry.tempNumber,
+          tempNumber: entry.tempNumber,
+          pendingSync: true,
+          paymentStatus: entry.payment ? 'PAID' : p.paymentStatus || 'UNPAID',
+          totalPaid: paid,
+          amountDue: entry.payment
+            ? Math.max(0, Number(p.total || 0) - paid)
+            : p.amountDue,
+          createdAt: entry.createdAt,
+        } as InvoiceRow;
+      });
+      setPendingInvoices(rows.reverse());
+    };
+    void loadPending();
+    const onSynced = () => void loadPending();
+    window.addEventListener('offline-outbox-synced', onSynced);
+    window.addEventListener('online', onSynced);
+    const timer = window.setInterval(loadPending, 30_000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('offline-outbox-synced', onSynced);
+      window.removeEventListener('online', onSynced);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const orders = useMemo<InvoiceRow[]>(() => {
+    const serverIds = new Set(serverOrders.map((order) => order.id));
+    const search = searchQuery.trim().toLowerCase();
+    const pending = pendingInvoices.filter((row) => {
+      if (serverIds.has(row.id)) return false;
+      if (selectedOrderType !== 'ALL' && row.orderType !== selectedOrderType) return false;
+      if (selectedPaymentStatus !== 'ALL') {
+        if (selectedPaymentStatus === 'UDHAAR') return false;
+        if (row.paymentStatus !== selectedPaymentStatus) return false;
+      }
+      if (dateRangeBounds) {
+        const created = new Date(row.createdAt).getTime();
+        if (created < dateRangeBounds.start.getTime() || created > dateRangeBounds.end.getTime()) {
+          return false;
+        }
+      }
+      if (search) {
+        const haystack = [
+          row.tempNumber,
+          row.customerName,
+          row.customerPhone,
+          ...(row.items || []).map((item) => item.name),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(search)) return false;
+      }
+      return true;
+    });
+    return [...pending, ...serverOrders];
+  }, [pendingInvoices, serverOrders, selectedOrderType, selectedPaymentStatus, searchQuery, dateRangeBounds]);
+
+  const totalCount = serverTotalCount + pendingInvoices.length;
 
   // Real-time WebSocket updates: refresh/update active page cache
   useEffect(() => {
@@ -906,6 +987,7 @@ export const SaleInvoicesPage: React.FC = () => {
             ) : (
               orders.map((order) => {
                 const isPaid = order.paymentStatus === 'PAID';
+                const isPendingSync = Boolean((order as InvoiceRow).pendingSync);
                 const formattedDate = new Date(order.createdAt).toLocaleString('en-PK', {
                   dateStyle: 'short',
                   timeStyle: 'short',
@@ -923,6 +1005,23 @@ export const SaleInvoicesPage: React.FC = () => {
                       <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '14px' }}>
                         #{order.orderNumber}
                       </span>
+                      {isPendingSync && (
+                        <div
+                          style={{
+                            marginTop: '4px',
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: 'rgba(245, 158, 11, 0.15)',
+                            border: '1px solid #f59e0b',
+                            color: '#f59e0b',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          ⏳ Pending sync
+                        </div>
+                      )}
                     </td>
                     <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{formattedDate}</td>
                     <td>{getOrderTypeBadge(order.orderType)}</td>
@@ -976,7 +1075,7 @@ export const SaleInvoicesPage: React.FC = () => {
                         >
                           🖨️ Slips
                         </button>
-                        {canUpdateOrders && (
+                        {canUpdateOrders && !isPendingSync && (
                           <button
                             className="btn btn-primary btn-sm"
                             onClick={() => handleOpenEditModal(order)}
@@ -985,7 +1084,7 @@ export const SaleInvoicesPage: React.FC = () => {
                             ✏️ Edit
                           </button>
                         )}
-                        {canCancelOrders && (
+                        {canCancelOrders && !isPendingSync && (
                           <button
                             className="btn btn-danger btn-sm"
                             onClick={() => handleDeleteOrder(order)}

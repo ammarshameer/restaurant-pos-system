@@ -3,7 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { addOrder, updateOrder, setCurrentOrder } from '../store/slices/orderSlice';
-import { MenuItem } from '../store/slices/menuSlice';
+import { MenuItem, setMenuItems } from '../store/slices/menuSlice';
 import { ReceiptModal, ReceiptData } from '../components/ReceiptModal';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { socketClient } from '../lib/socket';
@@ -19,6 +19,16 @@ import { paymentApi } from '../api/payment.api';
 import CustomerPicker, { CustomerPickerValue } from '../components/CustomerPicker';
 import { getTenantRawItem, setTenantRawItem } from '../lib/tenantStorage';
 import { usePermission } from '../lib/permissions';
+import { useOnlineStatus } from '../lib/connectivity';
+import { getCurrentRestaurantId } from '../lib/session';
+import { getMenuCache, makeTempInvoiceNumber, queueInvoice } from '../lib/offline/db';
+import { getCachedMenuPage, refreshMenuCache } from '../lib/offline/menuCache';
+import {
+  getPermitEvaluation,
+  OFFLINE_PERMIT_EXPIRED_MESSAGE,
+  type PermitEvaluation,
+} from '../lib/offline/permit';
+import { flushOfflineOutbox } from '../lib/offline/sync';
 
 export type OrderType = 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY';
 
@@ -62,6 +72,118 @@ export const PosPage: React.FC = () => {
   const canUseDeals = canViewDeals && dealsEnabled;
   const menuCategories = useSelector((state: RootState) => state.menu.categories);
   const [deals, setDeals] = useState<Deal[]>([]);
+
+  // ---- Offline mode (POS + menu + sale invoices only) --------------------
+  const online = useOnlineStatus();
+  const restaurantId = getCurrentRestaurantId();
+  const [permitEval, setPermitEval] = useState<PermitEvaluation | null>(null);
+  const [menuCachedAt, setMenuCachedAt] = useState<string | null>(null);
+  const [cachedCategories, setCachedCategories] = useState<string[]>([]);
+  const effectiveMenuCategories = menuCategories.length > 1 ? menuCategories : cachedCategories;
+
+  // Keep the IndexedDB menu snapshot fresh while online; when the connection
+  // drops, the snapshot is what the grid below is served from.
+  useEffect(() => {
+    if (!restaurantId || !canViewMenu) return;
+    let cancelled = false;
+    const loadCache = async () => {
+      const existing = await getMenuCache(restaurantId).catch(() => undefined);
+      if (!cancelled && existing) {
+        setMenuCachedAt(existing.cachedAt);
+        setCachedCategories(existing.categories);
+      }
+      if (navigator.onLine) {
+        const refreshed = await refreshMenuCache(restaurantId).catch(() => undefined);
+        if (!cancelled && refreshed) {
+          setMenuCachedAt(refreshed.cachedAt);
+          setCachedCategories(refreshed.categories);
+          dispatch(setMenuItems(refreshed.items));
+        }
+      }
+    };
+    void loadCache();
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId, canViewMenu, online, dispatch]);
+
+  // Re-evaluate the offline permit regularly so an expiring 24h check-in is
+  // reflected in the UI without a reload.
+  useEffect(() => {
+    if (!restaurantId) return;
+    let cancelled = false;
+    const evaluate = async () => {
+      const evaluation = await getPermitEvaluation(restaurantId).catch(() => null);
+      if (!cancelled && evaluation) setPermitEval(evaluation);
+    };
+    void evaluate();
+    const timer = window.setInterval(evaluate, 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [restaurantId, online]);
+
+  /** Gate for every offline sale path. Returns true when the sale may queue. */
+  const ensureOfflinePermit = async (): Promise<boolean> => {
+    if (!restaurantId) return false;
+    const evaluation = await getPermitEvaluation(restaurantId).catch(() => null);
+    setPermitEval(evaluation);
+    if (evaluation?.allowed) return true;
+    setNotification(
+      evaluation?.reason === 'disabled'
+        ? '⚠️ Offline mode is not enabled for this business. Ask the Super Admin to enable it.'
+        : `⚠️ ${OFFLINE_PERMIT_EXPIRED_MESSAGE}`
+    );
+    setTimeout(() => setNotification(null), 5000);
+    return false;
+  };
+
+  /** Persist a completed offline sale to the outbox and show its receipt. */
+  const queueOfflineSale = async (
+    newOrder: any,
+    payment: { clientId: string; amount: number } | null,
+    receipt: ReceiptData,
+    successMessage: string
+  ): Promise<void> => {
+    if (!restaurantId) throw new Error('Tenant restaurant ID not available. Please log in.');
+    const clientRef: string = newOrder.clientId || newOrder.id;
+    const tempNumber = makeTempInvoiceNumber(clientRef);
+    await queueInvoice({
+      clientRef,
+      restaurantId,
+      payload: { ...newOrder, clientRef },
+      payment: payment ? { ...payment, method: 'CASH' } : null,
+      createdAt: newOrder.createdAt || new Date().toISOString(),
+      tempNumber,
+      status: 'PENDING',
+      attempts: 0,
+    });
+    dispatch(addOrder({ ...newOrder, orderNumber: tempNumber }));
+    dispatch(setCurrentOrder({ ...newOrder, orderNumber: tempNumber }));
+    setNotification(successMessage);
+    setTimeout(() => setNotification(null), 5000);
+    setReceiptData({
+      ...receipt,
+      orderNumber: tempNumber,
+      orderId: newOrder.id,
+      notes: [receipt.notes, `Offline sale ${tempNumber} — will sync when internet returns`]
+        .filter(Boolean)
+        .join(' • '),
+    });
+    setDefaultReceiptTab('BOTH');
+    setReceiptOpen(true);
+    setCart([]);
+    setDiscountPercent(0);
+    setOrderNotes('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setSelectedCustomerId(null);
+    setDeliveryAddress('');
+    setDineInTag('');
+    // If connectivity is actually back already, start syncing immediately.
+    if (navigator.onLine) void flushOfflineOutbox();
+  };
 
   // Sync active deals from the database on mount. Staff without deals.view
   // must not trigger a deals request they cannot authorize.
@@ -204,15 +326,27 @@ export const PosPage: React.FC = () => {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: ['pos-menu-items', selectedCategory, menuSearch],
-    queryFn: ({ pageParam = 1 }) =>
-      menuApi.getMenuItemsPaginated({
+    queryKey: ['pos-menu-items', selectedCategory, menuSearch, online],
+    queryFn: async ({ pageParam = 1 }) => {
+      const params = {
         page: pageParam,
         limit: 50,
         category: selectedCategory !== 'All' && !isDealsTab ? selectedCategory : undefined,
         search: menuSearch || undefined,
         lite: true,
-      }),
+      };
+      // Offline (or a failed fetch, which menuApi reports as an empty page):
+      // serve the grid from the IndexedDB menu snapshot instead.
+      if (!navigator.onLine && restaurantId) {
+        return getCachedMenuPage(restaurantId, params);
+      }
+      const result = await menuApi.getMenuItemsPaginated(params);
+      if (result.data.length === 0 && result.totalCount === 0 && restaurantId) {
+        const cached = await getCachedMenuPage(restaurantId, params);
+        if (cached.totalCount > 0) return cached;
+      }
+      return result;
+    },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: canViewMenu && !isDealsTab,
@@ -404,6 +538,57 @@ export const PosPage: React.FC = () => {
         updatedAt: new Date().toISOString(),
       };
 
+      if (!navigator.onLine) {
+        // Offline: queue the exact same payload in the outbox instead of
+        // posting it. The receipt prints from the local data with the
+        // temporary OFF- number; the server assigns the real number on sync.
+        if (!(await ensureOfflinePermit())) return;
+        const offlineReceipt: ReceiptData = {
+          orderNumber: orderNum,
+          orderId,
+          date: new Date(),
+          orderType: getOrderTypeLabel(orderType),
+          server: authUser ? `${authUser.firstName} ${authUser.lastName}` : 'Alex Morgan',
+          customerName: customerName.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          notes: [
+            orderNotes ? `Kitchen Note: ${orderNotes}` : '',
+            deliveryAddress ? `Delivery Address: ${deliveryAddress}` : '',
+            dineInTag ? `Seat/Tag: ${dineInTag}` : '',
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          items: cart.map((c) => ({
+            name: c.isDeal ? `🎁 ${c.name}` : c.name,
+            isDeal: Boolean(c.isDeal),
+            dealComponents: c.dealComponents,
+            quantity: c.quantity,
+            unitPrice: c.price,
+            total: c.price * c.quantity,
+            notes: c.notes,
+          })),
+          subtotal,
+          serviceCharge: isDineIn ? serviceCharge : 0,
+          deliveryCharge: isDelivery ? deliveryCharge : 0,
+          tax: isDineIn ? tax : 0,
+          taxRate: isDineIn ? taxRate : 0,
+          discountPercent: appliedDiscountPercent,
+          discountAmount,
+          total,
+          totalPaid: 0,
+          amountDue: total,
+          change: 0,
+          paymentMethod: `DIRECT / ${getOrderTypeLabel(orderType).toUpperCase()}`,
+        };
+        await queueOfflineSale(
+          newOrder,
+          null,
+          offlineReceipt,
+          `📴 Offline — order saved on this device and will sync when internet returns`
+        );
+        return;
+      }
+
       const socket = socketClient.getSocket();
       if (socket) {
         socket.emit('order:create', newOrder);
@@ -557,6 +742,63 @@ export const PosPage: React.FC = () => {
         updatedAt: new Date().toISOString(),
       };
 
+      if (!navigator.onLine) {
+        // Offline cash sales are supported only when the full bill is paid in
+        // cash. Partial cash and Udhaar settlement change customer balances
+        // on the server, so they stay online-only.
+        if (isSettlingUdhaar || tendered < total - 0.01) {
+          setNotification('⚠️ Offline checkout needs the full amount in cash. Partial cash / Udhaar needs internet.');
+          setTimeout(() => setNotification(null), 5000);
+          return;
+        }
+        if (!(await ensureOfflinePermit())) return;
+        const offlineReceipt: ReceiptData = {
+          orderNumber: orderNum,
+          orderId,
+          date: new Date(),
+          orderType: getOrderTypeLabel(orderType),
+          server: authUser ? `${authUser.firstName} ${authUser.lastName}` : 'Alex Morgan',
+          customerName: customerName.trim() || undefined,
+          customerPhone: customerPhone.trim() || undefined,
+          notes: [
+            orderNotes ? `Kitchen Note: ${orderNotes}` : '',
+            deliveryAddress ? `Delivery Address: ${deliveryAddress}` : '',
+            dineInTag ? `Seat/Tag: ${dineInTag}` : '',
+          ]
+            .filter(Boolean)
+            .join(' • '),
+          items: cart.map((c) => ({
+            name: c.isDeal ? `🎁 ${c.name}` : c.name,
+            isDeal: Boolean(c.isDeal),
+            dealComponents: c.dealComponents,
+            quantity: c.quantity,
+            unitPrice: c.price,
+            total: c.price * c.quantity,
+            notes: c.notes,
+          })),
+          subtotal,
+          serviceCharge: isDineIn ? serviceCharge : 0,
+          deliveryCharge: isDelivery ? deliveryCharge : 0,
+          tax: isDineIn ? tax : 0,
+          taxRate: isDineIn ? taxRate : 0,
+          discountPercent: appliedDiscountPercent,
+          discountAmount,
+          total,
+          totalPaid: total,
+          amountDue: 0,
+          change,
+          paymentMethod: 'CASH',
+        };
+        setCashModalOpen(false);
+        await queueOfflineSale(
+          { ...newOrder, totalPaid: total, amountDue: 0, paymentStatus: 'PAID' },
+          { clientId: `${orderId}-payment`, amount: total },
+          offlineReceipt,
+          '📴 Offline — cash sale saved on this device and will sync when internet returns'
+        );
+        return;
+      }
+
       const socket = socketClient.getSocket();
       if (socket) {
         socket.emit('order:create', newOrder);
@@ -677,6 +919,13 @@ export const PosPage: React.FC = () => {
 
   const handleCompleteCreditPayment = async () => {
     if (cart.length === 0 || isSubmittingOrder || !ensureCanCreateOrders()) return;
+    if (!navigator.onLine) {
+      // Udhaar moves a balance onto the customer's server-side ledger, so it
+      // cannot be queued safely in the offline outbox.
+      setNotification('⚠️ Udhaar / Credit checkout needs internet. Offline sales are cash only.');
+      setTimeout(() => setNotification(null), 5000);
+      return;
+    }
     setIsSubmittingOrder(true);
 
     try {
@@ -873,6 +1122,32 @@ export const PosPage: React.FC = () => {
           </div>
         )}
 
+        {/* Offline status strip */}
+        {!online && (
+          <div
+            style={{
+              padding: '8px 14px',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(245, 158, 11, 0.15)',
+              border: '1px solid #f59e0b',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            📴 Offline — menu from{' '}
+            {menuCachedAt ? new Date(menuCachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+            {permitEval?.allowed && permitEval.expiresAt
+              ? ` • Offline allowed until ${new Date(permitEval.expiresAt).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}`
+              : ' • Offline permit expired — connect to the internet to continue'}
+          </div>
+        )}
+        {online && permitEval?.allowed && permitEval.expiresAt && (
+          <div style={{ fontSize: '11px', color: 'var(--text-muted)', padding: '0 4px' }}>
+            Offline selling allowed until{' '}
+            {new Date(permitEval.expiresAt).toLocaleString([], { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}
+          </div>
+        )}
+
         {/* ORDER TYPE SELECTOR BAR (DINE IN | TAKE AWAY | DELIVERY) */}
         <div
           style={{
@@ -1049,7 +1324,7 @@ export const PosPage: React.FC = () => {
             {[
               'All',
               ...(canUseDeals ? ['🎁 Deals & Combos'] : []),
-              ...menuCategories.filter((c) => c !== 'All'),
+              ...effectiveMenuCategories.filter((c) => c !== 'All'),
             ].map((cat) => (
               <button
                 key={cat}

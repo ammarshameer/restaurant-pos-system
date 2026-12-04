@@ -131,6 +131,12 @@ export async function migrateExistingBusinesses(): Promise<void> {
       if (!featureSet.has('costing')) {
         toCreate.push({ restaurantId: rest.id, featureKey: 'costing', enabled: false });
       }
+
+      // Offline POS starts disabled for every existing business. Only a
+      // platform SUPER_ADMIN can enable it from the tenant features screen.
+      if (!featureSet.has('offline')) {
+        toCreate.push({ restaurantId: rest.id, featureKey: 'offline', enabled: false });
+      }
     }
 
     if (toCreate.length > 0) {

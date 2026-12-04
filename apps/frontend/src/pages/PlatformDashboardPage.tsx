@@ -78,6 +78,7 @@ const MODULE_GROUPS = [
       { key: 'delivery_charges', name: 'Delivery Charges Card', hint: 'Show delivery charges KPI in Sale Invoices' },
       { key: 'service_charges', name: 'Service Charges Card', hint: 'Show service charges KPI in Sale Invoices' },
       { key: 'kitchen', name: 'Kitchen Display (KDS)' },
+      { key: 'offline', name: 'Offline POS', hint: 'Super Admin grant: POS sells offline, syncs on reconnect, 24h check-in' },
     ],
   },
   {

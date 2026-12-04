@@ -165,8 +165,10 @@ export class AuthService {
             }
           }
         } else {
-          // Default preset: all standard modules + costing enabled, expenses & payroll off
-          if (key === 'expenses' || key === 'payroll') {
+          // Default preset: all standard modules + costing enabled, expenses & payroll off.
+          // Offline POS is never on by default: a platform SUPER_ADMIN must
+          // explicitly grant it for the business.
+          if (key === 'expenses' || key === 'payroll' || key === 'offline') {
             enabled = false;
           } else {
             enabled = true;

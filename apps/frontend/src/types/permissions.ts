@@ -66,6 +66,7 @@ export const FEATURES = [
   'payroll',
   'settings',
   'website',
+  'offline',
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number];
@@ -319,6 +320,13 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     permissions: [
       { key: 'settings.manage', name: 'Manage Settings', description: 'Update business details, hours, and branding' },
     ],
+  },
+  {
+    id: 'offline',
+    name: 'Offline POS',
+    description: 'Platform-granted permission to sell offline (POS, menu, invoices) with a 24h check-in permit',
+    featureKey: 'offline',
+    permissions: [],
   },
   {
     id: 'website',

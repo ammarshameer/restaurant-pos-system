@@ -193,13 +193,21 @@ export class OrderService {
 
     // Idempotency guard: if this order was already created (matched by client
     // idempotency key or client-supplied id), return the existing record
-    // instead of inserting a duplicate on retry.
-    if (data.clientId || data.id) {
+    // instead of inserting a duplicate on retry. Offline sync sends the same
+    // key as both clientId and clientRef; either name resolves to the stored
+    // clientId. Take the restaurant row lock first (the same lock used for
+    // order-number allocation) so two concurrent retries cannot both pass
+    // this check before either one inserts.
+    const idempotencyKey = data.clientId || data.clientRef;
+    if (idempotencyKey || data.id) {
+      if (typeof (db as any).$queryRaw === 'function') {
+        await (db as any).$queryRaw`SELECT "id" FROM "Restaurant" WHERE "id" = ${restaurantId} FOR UPDATE`;
+      }
       const existing = await db.order.findFirst({
         where: {
           restaurantId,
           OR: [
-            ...(data.clientId ? [{ clientId: data.clientId }] : []),
+            ...(idempotencyKey ? [{ clientId: idempotencyKey }] : []),
             ...(data.id ? [{ id: data.id }] : []),
           ],
         },
@@ -377,7 +385,7 @@ export class OrderService {
     const order = await db.order.create({
       data: {
         ...(data.id ? { id: data.id } : {}),
-        ...(data.clientId ? { clientId: data.clientId } : {}),
+        ...(idempotencyKey ? { clientId: idempotencyKey } : {}),
         ...(data.createdAt ? { createdAt: new Date(data.createdAt) } : {}),
         orderNumber: orderNum,
         orderType: (data.orderType || 'DINE_IN').toUpperCase(),
@@ -476,6 +484,8 @@ export class OrderService {
     data: {
       id?: string;
       clientId?: string;
+      /** Alias for clientId used by offline sync payloads. */
+      clientRef?: string;
       orderNumber?: number;
       orderType?: string;
       orderTypeLabel?: string;
