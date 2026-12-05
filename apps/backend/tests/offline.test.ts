@@ -11,7 +11,9 @@ import { FEATURES } from '../src/permissions';
 import { MODULE_PRESETS } from '../src/services/feature.service';
 
 const SECRET = 'offline-test-secret-with-at-least-32-characters';
-const NOW = new Date('2026-12-04T05:00:00.000Z');
+// Keep the fixture relative to the real clock: the permit is signed with a
+// 24-hour expiry and is verified against the current time below.
+const NOW = new Date(Date.now() - 60_000);
 
 test('offline is a platform-controlled feature and is absent from module presets', () => {
   assert.equal(FEATURES.includes('offline'), true);
