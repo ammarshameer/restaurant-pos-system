@@ -95,10 +95,15 @@ export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
 }
 
 export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
-  const rows = restaurantId
-    ? await offlineDb.outbox.where('restaurantId').equals(restaurantId).toArray()
-    : await offlineDb.outbox.toArray();
-  return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Deliberately a full scan + in-memory filter instead of the restaurantId
+  // index, and a sort that tolerates non-string createdAt values: this read
+  // is shared by the Sale Invoices pending list and the sync engine, so a
+  // single malformed/legacy row must never throw here and take every queued
+  // invoice (and the whole sync run) down with it. The outbox is tiny — a
+  // scan costs nothing.
+  const rows = await offlineDb.outbox.toArray();
+  const scoped = restaurantId ? rows.filter((row) => row.restaurantId === restaurantId) : rows;
+  return scoped.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
 }
 
 export async function updateOutbox(
@@ -114,7 +119,10 @@ export async function removeOutbox(clientRef: string): Promise<void> {
 
 export async function countOutbox(restaurantId?: string): Promise<number> {
   if (!restaurantId) return offlineDb.outbox.count();
-  return offlineDb.outbox.where('restaurantId').equals(restaurantId).count();
+  // Same full-scan rationale as listOutbox: never let an index read throw
+  // inside the sync engine's bookkeeping.
+  const rows = await offlineDb.outbox.toArray();
+  return rows.filter((row) => row.restaurantId === restaurantId).length;
 }
 
 // ---- Meta / permit --------------------------------------------------------

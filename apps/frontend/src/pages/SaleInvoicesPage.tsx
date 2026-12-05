@@ -146,29 +146,51 @@ export const SaleInvoicesPage: React.FC = () => {
     const loadPending = async () => {
       const restaurantId = getCurrentRestaurantId();
       if (!restaurantId) return;
-      const entries = await listOutbox(restaurantId).catch(() => []);
-      if (cancelled) return;
-      const rows: InvoiceRow[] = entries.map((entry) => {
-        const p: any = entry.payload || {};
-        const paid = entry.payment ? entry.payment.amount : Number(p.totalPaid || 0);
-        return {
-          ...p,
-          id: p.id || entry.clientRef,
-          orderNumber: entry.tempNumber,
-          tempNumber: entry.tempNumber,
-          pendingSync: true,
-          paymentStatus: entry.payment ? 'PAID' : p.paymentStatus || 'UNPAID',
-          totalPaid: paid,
-          amountDue: entry.payment
-            ? Math.max(0, Number(p.total || 0) - paid)
-            : p.amountDue,
-          createdAt: entry.createdAt,
-        } as InvoiceRow;
+      const entries = await listOutbox(restaurantId).catch((err) => {
+        // Never fail silently: an unreadable outbox previously rendered as
+        // "no pending invoices", making real offline sales invisible.
+        console.warn('Failed to read the offline outbox:', err);
+        return [] as Awaited<ReturnType<typeof listOutbox>>;
       });
+      if (cancelled) return;
+      // Map defensively per entry: one malformed/legacy row is skipped with
+      // a warning instead of blanking every other queued invoice.
+      const rows: InvoiceRow[] = [];
+      for (const entry of entries) {
+        try {
+          const p: any = entry.payload || {};
+          const paid = entry.payment ? entry.payment.amount : Number(p.totalPaid || 0);
+          rows.push({
+            ...p,
+            // The table maps over items unconditionally; a queued payload
+            // without an items array must not crash the whole page.
+            items: Array.isArray(p.items) ? p.items : [],
+            id: p.id || entry.clientRef,
+            orderNumber: entry.tempNumber,
+            tempNumber: entry.tempNumber,
+            pendingSync: true,
+            paymentStatus: entry.payment ? 'PAID' : p.paymentStatus || 'UNPAID',
+            totalPaid: paid,
+            amountDue: entry.payment
+              ? Math.max(0, Number(p.total || 0) - paid)
+              : p.amountDue,
+            createdAt: entry.createdAt,
+          } as InvoiceRow);
+        } catch (err) {
+          console.warn('Skipping malformed offline outbox entry:', entry?.clientRef, err);
+        }
+      }
       setPendingInvoices(rows.reverse());
     };
     void loadPending();
-    const onSynced = () => void loadPending();
+    const onSynced = () => {
+      void loadPending();
+      // A synced invoice leaves the outbox and becomes a server invoice.
+      // Refetch the server list too, otherwise this page keeps showing the
+      // pre-sync query result (60s staleTime, no focus refetch) and the
+      // invoice appears to vanish the moment its Pending row is removed.
+      void queryClient.invalidateQueries({ queryKey: ['orders'] });
+    };
     window.addEventListener('offline-outbox-synced', onSynced);
     window.addEventListener('online', onSynced);
     const timer = window.setInterval(loadPending, 30_000);
@@ -178,7 +200,7 @@ export const SaleInvoicesPage: React.FC = () => {
       window.removeEventListener('online', onSynced);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [queryClient]);
 
   const orders = useMemo<InvoiceRow[]>(() => {
     const serverIds = new Set(serverOrders.map((order) => order.id));
@@ -1038,7 +1060,7 @@ export const SaleInvoicesPage: React.FC = () => {
                     </td>
                     <td>
                       <div style={{ fontSize: '12px', maxWidth: '240px', lineHeight: '1.4' }}>
-                        {order.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                        {(order.items || []).map((i) => `${i.quantity}x ${i.name}`).join(', ')}
                       </div>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{formatPKR(order.subtotal)}</td>

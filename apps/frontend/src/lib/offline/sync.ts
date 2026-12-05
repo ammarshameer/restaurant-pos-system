@@ -52,7 +52,17 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
       // calls below will fail on their own if the session is really gone.
     }
 
-    const pending = await listOutbox(restaurantId);
+    let pending: Awaited<ReturnType<typeof listOutbox>>;
+    try {
+      pending = await listOutbox(restaurantId);
+    } catch (error) {
+      // A failed outbox read must be loud, not silent: callers fire-and-
+      // forget this flush, so an unhandled rejection here would strand
+      // every queued invoice with no trace. Entries stay queued; the next
+      // trigger (online event / interval / app start) retries the read.
+      console.warn('Offline sync: failed to read the outbox:', error);
+      return { synced: 0, remaining: await countOutbox(restaurantId).catch(() => 0) };
+    }
     for (const entry of pending) {
       await updateOutbox(entry.clientRef, { status: 'SYNCING' });
       try {
