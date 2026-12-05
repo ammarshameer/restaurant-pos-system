@@ -106,6 +106,10 @@ export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]
   return scoped.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
 }
 
+export async function getOutboxEntry(clientRef: string): Promise<OutboxInvoice | undefined> {
+  return offlineDb.outbox.get(clientRef);
+}
+
 export async function updateOutbox(
   clientRef: string,
   changes: Partial<OutboxInvoice>

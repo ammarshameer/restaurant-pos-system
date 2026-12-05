@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RootState } from '../store/store';
@@ -14,13 +14,21 @@ import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
-import { listOutbox } from '../lib/offline/db';
+import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox } from '../lib/offline/db';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
 /** A server invoice, or a locally queued offline sale awaiting sync. */
-type InvoiceRow = Order & { pendingSync?: boolean; tempNumber?: string };
+type InvoiceRow = Order & {
+  pendingSync?: boolean;
+  tempNumber?: string;
+  /** Dexie outbox key for pending rows; edit/delete branch on it. */
+  clientRef?: string;
+  /** Outbox status at last read ('PENDING' | 'SYNCING'), for display only —
+   *  edit/delete re-read the entry fresh before acting. */
+  outboxStatus?: string;
+};
 
 function toInputDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
@@ -138,53 +146,57 @@ export const SaleInvoicesPage: React.FC = () => {
   const serverOrders = useMemo(() => data?.pages.flatMap((page) => page.data) || [], [data]);
   const serverTotalCount = data?.pages[0]?.totalCount ?? 0;
 
-  // ---- Offline sales awaiting sync (read-only merge) ----------------------
+  // ---- Offline sales awaiting sync (merged into the list) -----------------
   const [pendingInvoices, setPendingInvoices] = useState<InvoiceRow[]>([]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const loadPending = async () => {
-      const restaurantId = getCurrentRestaurantId();
-      if (!restaurantId) return;
-      const entries = await listOutbox(restaurantId).catch((err) => {
-        // Never fail silently: an unreadable outbox previously rendered as
-        // "no pending invoices", making real offline sales invisible.
-        console.warn('Failed to read the offline outbox:', err);
-        return [] as Awaited<ReturnType<typeof listOutbox>>;
-      });
-      if (cancelled) return;
-      // Map defensively per entry: one malformed/legacy row is skipped with
-      // a warning instead of blanking every other queued invoice.
-      const rows: InvoiceRow[] = [];
-      for (const entry of entries) {
-        try {
-          const p: any = entry.payload || {};
-          const paid = entry.payment ? entry.payment.amount : Number(p.totalPaid || 0);
-          rows.push({
-            ...p,
-            // The table maps over items unconditionally; a queued payload
-            // without an items array must not crash the whole page.
-            items: Array.isArray(p.items) ? p.items : [],
-            id: p.id || entry.clientRef,
-            orderNumber: entry.tempNumber,
-            tempNumber: entry.tempNumber,
-            pendingSync: true,
-            paymentStatus: entry.payment ? 'PAID' : p.paymentStatus || 'UNPAID',
-            totalPaid: paid,
-            amountDue: entry.payment
-              ? Math.max(0, Number(p.total || 0) - paid)
-              : p.amountDue,
-            createdAt: entry.createdAt,
-          } as InvoiceRow);
-        } catch (err) {
-          console.warn('Skipping malformed offline outbox entry:', entry?.clientRef, err);
-        }
+  // Shared by the mount/interval/sync-event refresh below and by the
+  // pending-row edit/delete handlers, so every path re-reads the outbox the
+  // same way.
+  const loadPendingInvoices = useCallback(async () => {
+    const restaurantId = getCurrentRestaurantId();
+    if (!restaurantId) return;
+    const entries = await listOutbox(restaurantId).catch((err) => {
+      // Never fail silently: an unreadable outbox previously rendered as
+      // "no pending invoices", making real offline sales invisible.
+      console.warn('Failed to read the offline outbox:', err);
+      return [] as Awaited<ReturnType<typeof listOutbox>>;
+    });
+    // Map defensively per entry: one malformed/legacy row is skipped with
+    // a warning instead of blanking every other queued invoice.
+    const rows: InvoiceRow[] = [];
+    for (const entry of entries) {
+      try {
+        const p: any = entry.payload || {};
+        const paid = entry.payment ? entry.payment.amount : Number(p.totalPaid || 0);
+        rows.push({
+          ...p,
+          // The table maps over items unconditionally; a queued payload
+          // without an items array must not crash the whole page.
+          items: Array.isArray(p.items) ? p.items : [],
+          id: p.id || entry.clientRef,
+          orderNumber: entry.tempNumber,
+          tempNumber: entry.tempNumber,
+          clientRef: entry.clientRef,
+          outboxStatus: entry.status,
+          pendingSync: true,
+          paymentStatus: entry.payment ? 'PAID' : p.paymentStatus || 'UNPAID',
+          totalPaid: paid,
+          amountDue: entry.payment
+            ? Math.max(0, Number(p.total || 0) - paid)
+            : p.amountDue,
+          createdAt: entry.createdAt,
+        } as InvoiceRow);
+      } catch (err) {
+        console.warn('Skipping malformed offline outbox entry:', entry?.clientRef, err);
       }
-      setPendingInvoices(rows.reverse());
-    };
-    void loadPending();
+    }
+    setPendingInvoices(rows.reverse());
+  }, []);
+
+  useEffect(() => {
+    void loadPendingInvoices();
     const onSynced = () => {
-      void loadPending();
+      void loadPendingInvoices();
       // A synced invoice leaves the outbox and becomes a server invoice.
       // Refetch the server list too, otherwise this page keeps showing the
       // pre-sync query result (60s staleTime, no focus refetch) and the
@@ -193,14 +205,13 @@ export const SaleInvoicesPage: React.FC = () => {
     };
     window.addEventListener('offline-outbox-synced', onSynced);
     window.addEventListener('online', onSynced);
-    const timer = window.setInterval(loadPending, 30_000);
+    const timer = window.setInterval(() => void loadPendingInvoices(), 30_000);
     return () => {
-      cancelled = true;
       window.removeEventListener('offline-outbox-synced', onSynced);
       window.removeEventListener('online', onSynced);
       window.clearInterval(timer);
     };
-  }, [queryClient]);
+  }, [queryClient, loadPendingInvoices]);
 
   const orders = useMemo<InvoiceRow[]>(() => {
     const serverIds = new Set(serverOrders.map((order) => order.id));
@@ -371,8 +382,37 @@ export const SaleInvoicesPage: React.FC = () => {
     setReceiptOpen(true);
   };
 
-  const handleOpenEditModal = (order: Order) => {
+  /**
+   * Fresh-read race guard for pending-row actions. The sync engine flips an
+   * entry to SYNCING while it replays it; editing or deleting at that moment
+   * could race the flush (a delete could be overwritten by the replay, an
+   * edit silently lost when the entry is removed). Returns the entry when
+   * the action may proceed, or null after informing the cashier.
+   */
+  const loadPendingEntryForAction = async (row: InvoiceRow) => {
+    const entry = row.clientRef
+      ? await getOutboxEntry(row.clientRef).catch(() => undefined)
+      : undefined;
+    if (!entry) {
+      showToast('⚠️ This offline invoice is no longer queued — it may have already synced.');
+      void loadPendingInvoices();
+      return null;
+    }
+    if (entry.status === 'SYNCING') {
+      showToast('⏳ Invoice is syncing — try again in a moment');
+      return null;
+    }
+    return entry;
+  };
+
+  const handleOpenEditModal = async (order: Order) => {
     if (!canUpdateOrders) return;
+    const row = order as InvoiceRow;
+    if (row.pendingSync) {
+      // Prefill comes from the row, but only open once the entry is known
+      // to still be queued and not mid-sync.
+      if (!(await loadPendingEntryForAction(row))) return;
+    }
     setEditingOrder(order);
     setEditOrderType(order.orderType || 'DINE_IN');
     setEditCustomerName(order.customerName || '');
@@ -396,6 +436,24 @@ export const SaleInvoicesPage: React.FC = () => {
 
   const handleDeleteOrder = async (order: Order) => {
     if (!canCancelOrders) return;
+    const row = order as InvoiceRow;
+    if (row.pendingSync) {
+      // Pending-sync invoice: it exists only in this device's outbox, so
+      // deleting discards the queued sale locally — the server is never
+      // called (it has never seen this invoice).
+      if (!(await loadPendingEntryForAction(row))) return;
+      if (
+        confirm(
+          `Are you sure you want to delete offline Sale Invoice #${row.orderNumber}? It has not synced yet, so this discards the sale completely.`
+        )
+      ) {
+        await removeOutbox(row.clientRef!);
+        dispatch(removeOrder(order.id));
+        await loadPendingInvoices();
+        showToast(`🗑️ Offline Sale Invoice #${row.orderNumber} deleted — it will not sync.`);
+      }
+      return;
+    }
     if (confirm(`Are you sure you want to void / delete Sale Invoice #${order.orderNumber} from the database?`)) {
       dispatch(removeOrder(order.id));
       await orderApi.deleteOrder(order.id);
@@ -550,8 +608,87 @@ export const SaleInvoicesPage: React.FC = () => {
     };
   };
 
+  /**
+   * Save an edited pending-sync invoice back into its outbox entry instead
+   * of the server. The sync engine replays entry.payload + entry.payment,
+   * so the edits are applied onto the stored payload (preserving its id,
+   * clientId/clientRef, orderNumber, server and timestamps) and the payment
+   * instruction is kept consistent with the corrected total — that is what
+   * makes the synced invoice match what the cashier sees here.
+   */
+  const persistPendingInvoice = async (updated: InvoiceRow): Promise<Order> => {
+    const clientRef = updated.clientRef;
+    if (!clientRef) throw new Error('This offline invoice has no queue reference.');
+    const entry = await getOutboxEntry(clientRef).catch(() => undefined);
+    if (!entry) {
+      throw new Error('This offline invoice is no longer queued on this device — it may have already synced.');
+    }
+    if (entry.status === 'SYNCING') {
+      throw new Error('Invoice is syncing — try again in a moment');
+    }
+
+    const payload: Record<string, any> = {
+      ...entry.payload,
+      orderType: updated.orderType,
+      orderTypeLabel: updated.orderTypeLabel,
+      customerName: updated.customerName,
+      customerPhone: updated.customerPhone,
+      deliveryAddress: updated.deliveryAddress,
+      dineInTag: updated.dineInTag,
+      notes: updated.notes,
+      paymentMethod: updated.paymentMethod,
+      items: updated.items,
+      subtotal: updated.subtotal,
+      serviceCharge: updated.serviceCharge,
+      serviceChargeRate: updated.serviceChargeRate,
+      deliveryCharge: updated.deliveryCharge,
+      tax: updated.tax,
+      taxRate: updated.taxRate,
+      discountPercent: updated.discountPercent,
+      discountAmount: updated.discountAmount,
+      total: updated.total,
+      updatedAt: new Date().toISOString(),
+    };
+
+    let payment = entry.payment;
+    if (entry.payment) {
+      // The cash was already collected in full at the POS. Keep the replay
+      // instruction pointed at the corrected total (same payment clientId,
+      // so the server still dedupes it) and the payload's paid state in
+      // lockstep — a queued full payment can only ever mean PAID in full.
+      payment = { ...entry.payment, amount: updated.total };
+      payload.paymentStatus = 'PAID';
+      payload.totalPaid = updated.total;
+      payload.amountDue = 0;
+      payload.status = 'paid';
+    } else {
+      // Unpaid queued order: no payment instruction exists, so the modal's
+      // payment fields are the whole story, exactly as for a server invoice.
+      payload.paymentStatus = updated.paymentStatus;
+      payload.totalPaid = updated.totalPaid;
+      payload.amountDue = updated.amountDue;
+      payload.status = updated.status;
+    }
+
+    await updateOutbox(clientRef, { payload, payment });
+
+    const saved: InvoiceRow = {
+      ...updated,
+      paymentStatus: payload.paymentStatus,
+      totalPaid: payload.totalPaid,
+      amountDue: payload.amountDue,
+      status: payload.status,
+    };
+    dispatch(updateOrder(saved));
+    await loadPendingInvoices();
+    return saved;
+  };
+
   const persistInvoice = async (updated: Order): Promise<Order> => {
     if (!canUpdateOrders) throw new Error('Insufficient permissions: missing orders.update');
+    if ((updated as InvoiceRow).pendingSync) {
+      return persistPendingInvoice(updated as InvoiceRow);
+    }
     dispatch(updateOrder(updated));
     // Keep the net total, but do not send discount fields for staff who cannot
     // modify discounts; the backend preserves the stored discount in that case.
@@ -575,10 +712,20 @@ export const SaleInvoicesPage: React.FC = () => {
       return;
     }
 
-    await persistInvoice(updated);
+    try {
+      await persistInvoice(updated);
+    } catch (err: any) {
+      console.error('Failed to save invoice:', err);
+      alert(err?.response?.data?.error || err?.message || 'Failed to save the invoice.');
+      return;
+    }
     setEditModalOpen(false);
     setEditingOrder(null);
-    showToast(`✅ Sale Invoice #${updated.orderNumber} saved & updated in Database!`);
+    showToast(
+      (updated as InvoiceRow).pendingSync
+        ? `✅ Offline Sale Invoice #${updated.orderNumber} updated — it will sync with these changes.`
+        : `✅ Sale Invoice #${updated.orderNumber} saved & updated in Database!`
+    );
   };
 
   const handlePayRemaining = async () => {
@@ -587,6 +734,12 @@ export const SaleInvoicesPage: React.FC = () => {
       return;
     }
     if (!editingOrder || payingRemaining || editRemainingAmount <= 0.01) return;
+    if ((editingOrder as InvoiceRow).pendingSync) {
+      // A queued invoice has no server order to pay against yet; its
+      // payment state is settled by saving the edit (see persistPendingInvoice).
+      showToast('⏳ This invoice has not synced yet — adjust its payment status and save; the payment is recorded when it syncs.');
+      return;
+    }
     if (editingOrder.settledToCredit) {
       alert('This order was settled to customer credit. Collect the balance from Customer Dues & Receivables.');
       return;
@@ -1102,7 +1255,7 @@ export const SaleInvoicesPage: React.FC = () => {
                         >
                           🖨️ Slips
                         </button>
-                        {canUpdateOrders && !isPendingSync && (
+                        {canUpdateOrders && (
                           <button
                             className="btn btn-primary btn-sm"
                             onClick={() => handleOpenEditModal(order)}
@@ -1111,7 +1264,7 @@ export const SaleInvoicesPage: React.FC = () => {
                             ✏️ Edit
                           </button>
                         )}
-                        {canCancelOrders && !isPendingSync && (
+                        {canCancelOrders && (
                           <button
                             className="btn btn-danger btn-sm"
                             onClick={() => handleDeleteOrder(order)}
@@ -1415,7 +1568,7 @@ export const SaleInvoicesPage: React.FC = () => {
                   </div>
                 </div>
 
-                {editPaymentStatus === 'PARTIAL' && !editingOrder.settledToCredit && editRemainingAmount > 0.01 && (
+                {editPaymentStatus === 'PARTIAL' && !editingOrder.settledToCredit && editRemainingAmount > 0.01 && !(editingOrder as InvoiceRow).pendingSync && (
                   <div
                     style={{
                       background: 'rgba(245, 158, 11, 0.08)',
