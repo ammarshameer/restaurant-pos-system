@@ -5,6 +5,7 @@ import { getCurrentRestaurantId } from '../session';
 import {
   countOutbox,
   listOutbox,
+  recoverStaleSyncingEntries,
   removeOutbox,
   updateOutbox,
 } from './db';
@@ -64,7 +65,14 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
       return { synced: 0, remaining: await countOutbox(restaurantId).catch(() => 0) };
     }
     for (const entry of pending) {
-      await updateOutbox(entry.clientRef, { status: 'SYNCING' });
+      // Stamp the flip: if this page dies while the replay below is in
+      // flight, the catch block never restores PENDING — the stamp is how
+      // a later session (or the Sale Invoices edit guard) tells this
+      // orphaned SYNCING apart from a live one. See SYNCING_STALE_MS.
+      await updateOutbox(entry.clientRef, {
+        status: 'SYNCING',
+        syncingSince: new Date().toISOString(),
+      });
       try {
         const created: any = await orderApi.createOrder(entry.payload as any, restaurantId);
         if (entry.payment) {
@@ -81,6 +89,7 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
       } catch (error: any) {
         await updateOutbox(entry.clientRef, {
           status: 'PENDING',
+          syncingSince: undefined,
           attempts: entry.attempts + 1,
           lastError: error?.response?.data?.error || error?.message || 'Sync failed',
         });
@@ -123,5 +132,15 @@ export function startOfflineSync(): void {
     });
   }, 60 * 1000);
 
-  void flushOfflineOutbox();
+  // This session has flipped nothing yet, so any SYNCING entry whose stamp
+  // is stale (or missing) was orphaned by a previous session that died
+  // mid-flush. Reset those to PENDING before the first flush — otherwise
+  // they stay locked out of editing until some flush happens to succeed.
+  void (async () => {
+    const restaurantId = getCurrentRestaurantId();
+    if (restaurantId) {
+      await recoverStaleSyncingEntries(restaurantId).catch(() => {});
+    }
+    void flushOfflineOutbox();
+  })();
 }

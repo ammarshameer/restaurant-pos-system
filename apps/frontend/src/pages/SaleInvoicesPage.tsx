@@ -14,7 +14,7 @@ import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
-import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox } from '../lib/offline/db';
+import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry } from '../lib/offline/db';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
@@ -388,6 +388,12 @@ export const SaleInvoicesPage: React.FC = () => {
    * could race the flush (a delete could be overwritten by the replay, an
    * edit silently lost when the entry is removed). Returns the entry when
    * the action may proceed, or null after informing the cashier.
+   *
+   * A SYNCING flag is only trusted while it is fresh (see SYNCING_STALE_MS
+   * in lib/offline/db): the flush that owned an older one died with its
+   * page before it could restore PENDING, so the entry is recovered to
+   * PENDING on the spot instead of staying uneditable until some future
+   * sync succeeds.
    */
   const loadPendingEntryForAction = async (row: InvoiceRow) => {
     const entry = row.clientRef
@@ -399,8 +405,12 @@ export const SaleInvoicesPage: React.FC = () => {
       return null;
     }
     if (entry.status === 'SYNCING') {
-      showToast('⏳ Invoice is syncing — try again in a moment');
-      return null;
+      const recovered = await recoverStaleSyncingEntry(entry).catch(() => entry);
+      if (recovered.status === 'SYNCING') {
+        showToast('⏳ Invoice is syncing — try again in a moment');
+        return null;
+      }
+      return recovered;
     }
     return entry;
   };
@@ -619,12 +629,17 @@ export const SaleInvoicesPage: React.FC = () => {
   const persistPendingInvoice = async (updated: InvoiceRow): Promise<Order> => {
     const clientRef = updated.clientRef;
     if (!clientRef) throw new Error('This offline invoice has no queue reference.');
-    const entry = await getOutboxEntry(clientRef).catch(() => undefined);
+    let entry = await getOutboxEntry(clientRef).catch(() => undefined);
     if (!entry) {
       throw new Error('This offline invoice is no longer queued on this device — it may have already synced.');
     }
     if (entry.status === 'SYNCING') {
-      throw new Error('Invoice is syncing — try again in a moment');
+      // Same stale-SYNCING recovery as the open guard: only a fresh stamp
+      // means a replay is genuinely in flight right now.
+      entry = await recoverStaleSyncingEntry(entry).catch(() => entry);
+      if (!entry || entry.status === 'SYNCING') {
+        throw new Error('Invoice is syncing — try again in a moment');
+      }
     }
 
     const payload: Record<string, any> = {

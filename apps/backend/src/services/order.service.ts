@@ -843,6 +843,28 @@ export class OrderService {
     for (const field of allowedScalarFields) {
       if (data[field] !== undefined) updateData[field] = data[field];
     }
+    // Order type is editable from the Sale Invoices edit modal (the client
+    // sends orderType + orderTypeLabel on every invoice save), so it must be
+    // updatable here — it was previously dropped silently because it is not
+    // part of allowedScalarFields, and a Dine In -> Take Away edit appeared
+    // to save while the stored type never changed. Keep the pair consistent:
+    // normalize the type like createOrder does, and derive the canonical
+    // label when the caller did not send one.
+    if (data.orderType !== undefined) {
+      const orderTypeLabels: Record<string, string> = {
+        DINE_IN: 'Dine In',
+        TAKE_AWAY: 'Take Away',
+        DELIVERY: 'Delivery',
+      };
+      const normalizedType = String(data.orderType).toUpperCase();
+      if (!orderTypeLabels[normalizedType]) {
+        throw new ValidationError(`Invalid order type: ${data.orderType}`);
+      }
+      updateData.orderType = normalizedType;
+      updateData.orderTypeLabel = data.orderTypeLabel || orderTypeLabels[normalizedType];
+    } else if (data.orderTypeLabel !== undefined) {
+      updateData.orderTypeLabel = data.orderTypeLabel;
+    }
     if (data.customerId !== undefined) {
       if (data.customerId === null || data.customerId === '') {
         updateData.customerId = null;
