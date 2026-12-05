@@ -128,6 +128,11 @@ export const SaleInvoicesPage: React.FC = () => {
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    // getOrdersPaginated resolves an empty page on network failure, so let
+    // this query run offline too: it settles (empty server list) instead of
+    // hanging in React Query's paused state, while the Pending-sync merge
+    // below renders local invoices regardless.
+    networkMode: 'always',
   });
 
   const serverOrders = useMemo(() => data?.pages.flatMap((page) => page.data) || [], [data]);

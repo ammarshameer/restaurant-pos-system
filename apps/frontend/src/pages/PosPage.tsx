@@ -349,6 +349,11 @@ export const PosPage: React.FC = () => {
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
+    // React Query's default networkMode ('online') pauses the query while
+    // navigator.onLine is false, so the queryFn — and its IndexedDB menu
+    // fallback above — would never run on a fresh offline page load.
+    // 'always' lets the queryFn execute regardless of connectivity.
+    networkMode: 'always',
     enabled: canViewMenu && !isDealsTab,
     // The menu changes rarely; keep it fresh for 5 minutes so switching
     // tabs/categories does not keep re-downloading it.
