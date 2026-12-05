@@ -1,18 +1,26 @@
 import Dexie, { type Table } from 'dexie';
 import type { MenuItem } from '../../store/slices/menuSlice';
+import type { Customer } from '../../api/customer.api';
 
 /**
  * IndexedDB store for POS offline mode (Dexie).
  *
- * Deliberately tiny surface: the POS menu snapshot, the invoice outbox, and
- * small key/value metadata (the offline permit). Nothing else in the app is
- * allowed to work offline, so nothing else is stored here.
+ * Deliberately tiny surface: the POS menu snapshot, the customer snapshot,
+ * the invoice outbox, and small key/value metadata (the offline permit).
+ * Nothing else in the app is allowed to work offline, so nothing else is
+ * stored here.
  */
 
 export interface CachedMenuRecord {
   restaurantId: string;
   items: MenuItem[];
   categories: string[];
+  cachedAt: string;
+}
+
+export interface CachedCustomersRecord {
+  restaurantId: string;
+  customers: Customer[];
   cachedAt: string;
 }
 
@@ -62,31 +70,177 @@ interface MetaRecord {
   value: any;
 }
 
+const DB_NAME = 'restaurant-pos-offline';
+
 class OfflineDatabase extends Dexie {
   menuCache!: Table<CachedMenuRecord, string>;
+  customersCache!: Table<CachedCustomersRecord, string>;
   outbox!: Table<OutboxInvoice, string>;
   meta!: Table<MetaRecord, string>;
 
   constructor() {
-    super('restaurant-pos-offline');
+    super(DB_NAME);
     this.version(1).stores({
       menuCache: 'restaurantId',
+      customersCache: 'restaurantId',
       outbox: 'clientRef, restaurantId, status, createdAt',
       meta: 'key',
     });
   }
 }
 
-export const offlineDb = new OfflineDatabase();
+// `let`, not `const`: the legacy-schema repair below replaces the instance
+// after deleting a legacy database (see repairLegacyOutboxSchema for why a
+// fresh instance is required). All helpers in this module read the binding
+// at call time, so they transparently pick up the replacement.
+export let offlineDb = new OfflineDatabase();
+
+// ---- Legacy schema repair ---------------------------------------------------
+//
+// The retired offline implementation (removed before this feature was
+// rebuilt) used the SAME database name but a different outbox: an
+// auto-increment '++seq' primary key holding operation records instead of
+// invoices, at native versions 1–2. A browser that ran that implementation
+// keeps its database, and IndexedDB cannot change a store's primary key in
+// place — Dexie opens such a database with a schema-diff workaround that
+// adds the missing stores (menu/permit keep working) but leaves the outbox
+// keyed by 'seq'. In that state outbox reads (toArray) work, so queued
+// invoices render and sync replays them, but every KEYED access
+// (get/update/delete by clientRef) silently misses: pending invoices
+// refuse to edit or delete ("no longer queued"), SYNCING flips never
+// land, and synced entries are never removed. A database left at the
+// retired implementation's version 1 is worse: opening it fails outright
+// with an UpgradeError, because the primary-key change cannot even be
+// patched around.
+//
+// ensureOfflineDbReady() detects both states on first use and repairs
+// them: the salvageable contents (menu snapshot, customer snapshot,
+// permit metadata, and every invoice-shaped outbox row) are read out, the
+// database is recreated with the declared schema, and the salvaged rows
+// are written back — so invoices queued on a broken-schema database
+// become fully editable/syncable again without clearing browser storage.
+// Retired operation records (no clientRef) cannot be replayed by this
+// implementation and are dropped, with a console warning.
+
+let readyPromise: Promise<void> | null = null;
+
+export function ensureOfflineDbReady(): Promise<void> {
+  if (!readyPromise) {
+    readyPromise = repairLegacyOutboxSchema().catch((err) => {
+      // The repair must never take the POS down with it: log and let the
+      // data helpers surface their own errors to their existing handlers.
+      console.warn('Offline DB schema check/repair failed:', err);
+    });
+  }
+  return readyPromise;
+}
+
+function isPrimaryKeyUpgradeError(err: any): boolean {
+  const text = `${err?.name || ''} ${err?.message || ''}`;
+  return err?.name === 'UpgradeError' || /changing primary key/i.test(text);
+}
+
+/**
+ * Delete the database and reopen it from a FRESH OfflineDatabase instance.
+ * Reusing the old instance does not work: when Dexie opens a legacy
+ * database it adopts the installed (legacy) schema into that instance's
+ * schema model, so a delete + reopen on the same instance recreates the
+ * outbox with the legacy 'seq' primary key again (verified against
+ * Dexie 4.4). A fresh instance starts from the declared schema.
+ */
+async function recreateDatabase(): Promise<void> {
+  try {
+    offlineDb.close();
+  } catch {
+    // Not open — nothing to close.
+  }
+  await Dexie.delete(DB_NAME);
+  offlineDb = new OfflineDatabase();
+  await offlineDb.open();
+}
+
+async function repairLegacyOutboxSchema(): Promise<void> {
+  try {
+    if (!offlineDb.isOpen()) await offlineDb.open();
+  } catch (err: any) {
+    if (!isPrimaryKeyUpgradeError(err)) throw err;
+    // Unopenable legacy database. It can only contain retired-implementation
+    // records — the current code could never open it, so no current invoice
+    // was ever written to it. Recreate it empty with the declared schema.
+    console.warn(
+      'Offline DB was created by the retired offline implementation and cannot be opened; recreating it.'
+    );
+    await recreateDatabase();
+    return;
+  }
+
+  const backend: any = offlineDb.backendDB();
+  if (!backend) return;
+  const storeNames: string[] = Array.from(backend.objectStoreNames || []);
+  if (!storeNames.includes('outbox')) return;
+  let keyPath: unknown;
+  try {
+    const tx = backend.transaction('outbox', 'readonly');
+    keyPath = tx.objectStore('outbox').keyPath;
+  } catch {
+    return;
+  }
+  if (keyPath === 'clientRef') return; // healthy schema — nothing to do
+
+  // Legacy outbox keyed by something else (the retired 'seq'): salvage the
+  // rows this implementation owns, rebuild, and write them back.
+  const [outboxRows, menuRows, metaRows, customerRows] = await Promise.all([
+    offlineDb.outbox.toArray().catch(() => [] as OutboxInvoice[]),
+    offlineDb.menuCache.toArray().catch(() => [] as CachedMenuRecord[]),
+    offlineDb.meta.toArray().catch(() => [] as MetaRecord[]),
+    offlineDb.customersCache.toArray().catch(() => [] as CachedCustomersRecord[]),
+  ]);
+  const invoices = outboxRows.filter(
+    (row: any) =>
+      row &&
+      typeof row.clientRef === 'string' &&
+      row.clientRef.length > 0 &&
+      row.payload &&
+      typeof row.payload === 'object'
+  ) as OutboxInvoice[];
+  const dropped = outboxRows.length - invoices.length;
+  console.warn(
+    `Offline DB outbox was created by the retired offline implementation (primary key '${String(
+      keyPath
+    )}'); rebuilding it with the current schema. Salvaged ${invoices.length} queued invoice(s)` +
+      (dropped > 0 ? `; dropped ${dropped} retired record(s) that cannot be replayed.` : '.')
+  );
+  await recreateDatabase();
+  if (menuRows.length) await offlineDb.menuCache.bulkPut(menuRows);
+  if (metaRows.length) await offlineDb.meta.bulkPut(metaRows);
+  if (customerRows.length) await offlineDb.customersCache.bulkPut(customerRows);
+  if (invoices.length) await offlineDb.outbox.bulkPut(invoices);
+}
 
 // ---- Menu cache -----------------------------------------------------------
 
 export async function saveMenuCache(record: CachedMenuRecord): Promise<void> {
+  await ensureOfflineDbReady();
   await offlineDb.menuCache.put(record);
 }
 
 export async function getMenuCache(restaurantId: string): Promise<CachedMenuRecord | undefined> {
+  await ensureOfflineDbReady();
   return offlineDb.menuCache.get(restaurantId);
+}
+
+// ---- Customers cache --------------------------------------------------------
+
+export async function saveCustomersCache(record: CachedCustomersRecord): Promise<void> {
+  await ensureOfflineDbReady();
+  await offlineDb.customersCache.put(record);
+}
+
+export async function getCustomersCache(
+  restaurantId: string
+): Promise<CachedCustomersRecord | undefined> {
+  await ensureOfflineDbReady();
+  return offlineDb.customersCache.get(restaurantId);
 }
 
 // ---- Outbox ---------------------------------------------------------------
@@ -96,10 +250,12 @@ export function makeTempInvoiceNumber(clientRef: string): string {
 }
 
 export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
+  await ensureOfflineDbReady();
   await offlineDb.outbox.put(entry);
 }
 
 export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
+  await ensureOfflineDbReady();
   // Deliberately a full scan + in-memory filter instead of the restaurantId
   // index, and a sort that tolerates non-string createdAt values: this read
   // is shared by the Sale Invoices pending list and the sync engine, so a
@@ -112,6 +268,7 @@ export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]
 }
 
 export async function getOutboxEntry(clientRef: string): Promise<OutboxInvoice | undefined> {
+  await ensureOfflineDbReady();
   return offlineDb.outbox.get(clientRef);
 }
 
@@ -161,14 +318,17 @@ export async function updateOutbox(
   clientRef: string,
   changes: Partial<OutboxInvoice>
 ): Promise<void> {
+  await ensureOfflineDbReady();
   await offlineDb.outbox.update(clientRef, changes);
 }
 
 export async function removeOutbox(clientRef: string): Promise<void> {
+  await ensureOfflineDbReady();
   await offlineDb.outbox.delete(clientRef);
 }
 
 export async function countOutbox(restaurantId?: string): Promise<number> {
+  await ensureOfflineDbReady();
   if (!restaurantId) return offlineDb.outbox.count();
   // Same full-scan rationale as listOutbox: never let an index read throw
   // inside the sync engine's bookkeeping.
@@ -179,10 +339,12 @@ export async function countOutbox(restaurantId?: string): Promise<number> {
 // ---- Meta / permit --------------------------------------------------------
 
 export async function setMeta(key: string, value: any): Promise<void> {
+  await ensureOfflineDbReady();
   await offlineDb.meta.put({ key, value });
 }
 
 export async function getMeta<T = any>(key: string): Promise<T | undefined> {
+  await ensureOfflineDbReady();
   const row = await offlineDb.meta.get(key);
   return row?.value as T | undefined;
 }

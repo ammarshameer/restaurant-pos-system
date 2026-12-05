@@ -23,6 +23,7 @@ import { useOnlineStatus } from '../lib/connectivity';
 import { getCurrentRestaurantId } from '../lib/session';
 import { getMenuCache, makeTempInvoiceNumber, queueInvoice } from '../lib/offline/db';
 import { getCachedMenuPage, refreshMenuCache } from '../lib/offline/menuCache';
+import { refreshCustomersCache } from '../lib/offline/customersCache';
 import {
   getPermitEvaluation,
   OFFLINE_PERMIT_EXPIRED_MESSAGE,
@@ -106,6 +107,14 @@ export const PosPage: React.FC = () => {
       cancelled = true;
     };
   }, [restaurantId, canViewMenu, online, dispatch]);
+
+  // Same treatment for the customer list: keep the IndexedDB snapshot
+  // fresh while online so the customer picker keeps working (from the
+  // snapshot) when the connection drops.
+  useEffect(() => {
+    if (!restaurantId || !navigator.onLine) return;
+    void refreshCustomersCache(restaurantId).catch(() => undefined);
+  }, [restaurantId, online]);
 
   // Re-evaluate the offline permit regularly so an expiring 24h check-in is
   // reflected in the UI without a reload.

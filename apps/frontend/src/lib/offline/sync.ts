@@ -10,6 +10,7 @@ import {
   updateOutbox,
 } from './db';
 import { refreshMenuCache } from './menuCache';
+import { refreshCustomersCache } from './customersCache';
 import { refreshOfflinePermit } from './permit';
 
 /**
@@ -102,6 +103,11 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
         await refreshMenuCache(restaurantId);
       } catch {
         // Menu refresh is best-effort; the previous snapshot remains usable.
+      }
+      try {
+        await refreshCustomersCache(restaurantId);
+      } catch {
+        // Same best-effort treatment as the menu snapshot.
       }
     }
 

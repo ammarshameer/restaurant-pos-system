@@ -3,6 +3,8 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { customerApi, Customer } from '../api/customer.api';
 import { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
+import { getCurrentRestaurantId } from '../lib/session';
+import { getCachedCustomersPage } from '../lib/offline/customersCache';
 
 export interface CustomerPickerValue {
   name: string;
@@ -59,7 +61,27 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
     return () => window.clearTimeout(timer);
   }, [rawQuery]);
 
+  // Customer list lookup with an offline fallback: when the browser is
+  // offline (or the API call fails), the same page shape is served from
+  // the IndexedDB customer snapshot, filtered locally by the search text.
+  // Used by the dropdown query and by the create flow's duplicate checks.
+  const listOrSnapshot = async (params: { search?: string; page?: number; limit?: number }) => {
+    const restaurantId = getCurrentRestaurantId();
+    if (!navigator.onLine && restaurantId) {
+      return getCachedCustomersPage(restaurantId, params);
+    }
+    try {
+      return await customerApi.list(params);
+    } catch (err) {
+      if (restaurantId) return getCachedCustomersPage(restaurantId, params);
+      throw err;
+    }
+  };
+
   // Infinite (lazy-loaded) customer list: 20 records per batch.
+  // networkMode 'always' matters: with React Query's default ('online')
+  // the query pauses while offline and the snapshot fallback inside the
+  // queryFn would never run — the same trap the POS menu query hit.
   const {
     data: customerPages,
     isLoading: loading,
@@ -70,11 +92,12 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
   } = useInfiniteQuery({
     queryKey: ['customer-picker', query],
     queryFn: ({ pageParam = 1 }) =>
-      customerApi.list({ search: query || undefined, page: pageParam, limit: 20 }),
+      listOrSnapshot({ search: query || undefined, page: pageParam, limit: 20 }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     enabled: open,
     staleTime: 30_000,
+    networkMode: 'always',
   });
 
   const customers = useMemo(
@@ -146,8 +169,10 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
     setCreating(true);
     try {
       // Re-check against the server so we never create a duplicate while the
-      // visible list is still loading or filtered.
-      const lookup = await customerApi.list({
+      // visible list is still loading or filtered. Offline this reads the
+      // local snapshot instead, so an existing customer is still selected
+      // rather than duplicated or erroring.
+      const lookup = await listOrSnapshot({
         search: trimmedPhone || trimmedName,
         limit: 10,
       });
@@ -179,7 +204,7 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
       if (status === 409) {
         // Duplicate phone: look the existing customer up and link it instead.
         try {
-          const result = await customerApi.list({
+          const result = await listOrSnapshot({
             search: trimmedPhone || trimmedName,
             limit: 10,
           });
