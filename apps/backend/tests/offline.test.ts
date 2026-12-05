@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import jwt from 'jsonwebtoken';
+
+import {
+  getOfflinePermit,
+  verifyOfflinePermit,
+  OFFLINE_PERMIT_TTL_SECONDS,
+} from '../src/services/offline.service';
+import { FEATURES } from '../src/permissions';
+import { MODULE_PRESETS } from '../src/services/feature.service';
+
+const SECRET = 'offline-test-secret-with-at-least-32-characters';
+// Keep the fixture relative to the real clock: the permit is signed with a
+// 24-hour expiry and is verified against the current time below.
+const NOW = new Date(Date.now() - 60_000);
+
+test('offline is a platform-controlled feature and is absent from module presets', () => {
+  assert.equal(FEATURES.includes('offline'), true);
+  assert.equal(MODULE_PRESETS.starter.includes('offline' as any), false);
+  assert.equal(MODULE_PRESETS.standard.includes('offline' as any), false);
+  assert.equal(MODULE_PRESETS.full.includes('offline' as any), false);
+});
+
+test('offline permit is issued for 24 hours when the feature is enabled', async () => {
+  const result = await getOfflinePermit('restaurant-1', {
+    now: NOW,
+    secret: SECRET,
+    isOfflineEnabled: async (restaurantId) => restaurantId === 'restaurant-1',
+  });
+
+  assert.equal(result.offlineEnabled, true);
+  assert.ok(result.permit);
+  assert.equal(result.issuedAt, NOW.toISOString());
+  assert.equal(
+    result.expiresAt,
+    new Date(NOW.getTime() + OFFLINE_PERMIT_TTL_SECONDS * 1000).toISOString()
+  );
+  assert.equal(result.serverTime, NOW.toISOString());
+
+  const decoded = jwt.verify(result.permit!, SECRET) as any;
+  assert.equal(decoded.type, 'offline-permit');
+  assert.equal(decoded.restaurantId, 'restaurant-1');
+  assert.equal(decoded.offlineEnabled, true);
+  assert.equal(decoded.exp - decoded.iat, OFFLINE_PERMIT_TTL_SECONDS);
+  assert.equal(verifyOfflinePermit(result.permit!, 'restaurant-1', { secret: SECRET }), true);
+  assert.equal(verifyOfflinePermit(result.permit!, 'restaurant-2', { secret: SECRET }), false);
+});
+
+test('offline permit is refused when the feature is disabled', async () => {
+  const result = await getOfflinePermit('restaurant-1', {
+    now: NOW,
+    secret: SECRET,
+    isOfflineEnabled: async () => false,
+  });
+
+  assert.deepEqual(result, {
+    offlineEnabled: false,
+    permit: null,
+    issuedAt: null,
+    expiresAt: NOW.toISOString(),
+    serverTime: NOW.toISOString(),
+  });
+});

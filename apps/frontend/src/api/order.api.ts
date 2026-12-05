@@ -71,6 +71,9 @@ function buildOrderPayload(order: Partial<Order>, restaurantId: string, id: stri
   return {
     id,
     clientId,
+    // The offline sync contract name for the same idempotency key; the
+    // server accepts either and dedupes on it.
+    clientRef: clientId,
     orderNumber:
       typeof order.orderNumber === 'number' ? order.orderNumber : parseInt(String(order.orderNumber)) || undefined,
     orderType: order.orderType || 'DINE_IN',

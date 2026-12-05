@@ -1927,7 +1927,11 @@ select.form-input option,
 /* Receipt printing now uses a dedicated 72 mm iframe document; see
    src/lib/print/browserPrint.tsx and src/lib/print/receiptPrintCss.ts. */
 
-/* Connectivity guard: no writes are accepted while the browser is disconnected. */
+/* Connectivity guard: no writes are accepted while the browser is disconnected.
+   The `no-internet` body class is only applied while the guard is active —
+   NoInternetBanner lifts it on /pos and /invoices when the business holds a
+   valid offline permit, so these rules can never dim or block the POS menu
+   Add buttons, Pay Cash, or other primary actions during an offline sale. */
 .no-internet-banner {
   position: fixed;
   top: 0;

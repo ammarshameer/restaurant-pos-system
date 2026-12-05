@@ -66,6 +66,7 @@ export const FEATURES = [
   'payroll',
   'settings',
   'website',
+  'offline',
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number];

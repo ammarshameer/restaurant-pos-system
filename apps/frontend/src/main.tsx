@@ -18,18 +18,14 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   });
 }
 
-// The old app-shell worker is retired. Unregister any existing registration and
-// drop its caches so returning browsers do not keep stale offline assets.
+// Register the POS app-shell worker (public/sw.js, cache pos-shell-v2). It
+// only caches the static shell so the POS can boot offline; API responses are
+// never cached there — offline menu data lives in IndexedDB instead. The new
+// worker's activate step deletes every older cache, which also cleans up
+// after the retired v1 stub this replaces.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.getRegistrations()
-      .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
-      .catch(() => undefined);
-    if ('caches' in window) {
-      void caches.keys()
-        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
-        .catch(() => undefined);
-    }
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   });
 }
 

@@ -22,6 +22,7 @@ import { api } from './lib/api';
 import RequirePermission from './components/RequirePermission';
 import RequireFeature from './components/RequireFeature';
 import { settingsApi } from './api/settings.api';
+import { startOfflineSync } from './lib/offline/sync';
 import { cacheReceiptBranding } from './lib/receiptBranding';
 import { purgeLegacyTenantStorage } from './lib/tenantStorage';
 import { usePermission } from './lib/permissions';
@@ -88,6 +89,13 @@ export const App: React.FC = () => {
   const [appVersion, setAppVersion] = useState(__APP_VERSION__);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Offline outbox sync runs for any signed-in tenant session: it checks in
+  // for a fresh permit on start/online and replays queued invoices FIFO.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    startOfflineSync();
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
