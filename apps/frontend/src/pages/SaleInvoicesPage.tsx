@@ -106,6 +106,7 @@ export const SaleInvoicesPage: React.FC = () => {
   const [editTaxRate, setEditTaxRate] = useState<number>(0);
   const [editServiceChargeAmount, setEditServiceChargeAmount] = useState<number>(0);
   const [editDeliveryChargeAmount, setEditDeliveryChargeAmount] = useState<number>(0);
+  const [editDiscountPercent, setEditDiscountPercent] = useState<number>(0);
   const [editItems, setEditItems] = useState<OrderItem[]>([]);
   const [selectedMenuItemToAdd, setSelectedMenuItemToAdd] = useState<string>('');
   const [payingRemaining, setPayingRemaining] = useState(false);
@@ -435,6 +436,18 @@ export const SaleInvoicesPage: React.FC = () => {
     setEditTaxRate(order.taxRate !== undefined ? order.taxRate : 0);
     setEditServiceChargeAmount(order.serviceCharge !== undefined ? order.serviceCharge : 0);
     setEditDeliveryChargeAmount(order.deliveryCharge !== undefined ? order.deliveryCharge : (order.orderType === 'DELIVERY' ? 150 : 0));
+    // Older invoices may only carry a flat discount amount. Derive the
+    // percentage from it so the editor can show and adjust the same discount.
+    const storedDiscountPercent = Math.min(100, Math.max(0, Number(order.discountPercent) || 0));
+    const storedDiscountAmount = Math.max(0, Number(order.discountAmount) || 0);
+    const orderSubtotal = Math.max(0, Number(order.subtotal) || 0);
+    const derivedDiscountPercent =
+      orderSubtotal > 0
+        ? Math.min(100, +((storedDiscountAmount / orderSubtotal) * 100).toFixed(2))
+        : 0;
+    setEditDiscountPercent(
+      storedDiscountPercent > 0 ? storedDiscountPercent : derivedDiscountPercent
+    );
     setEditItems(order.items ? JSON.parse(JSON.stringify(order.items)) : []);
     setSelectedMenuItemToAdd(
       menuItems[0]?.id ? `menu:${menuItems[0].id}` : activeDeals[0]?.id ? `deal:${activeDeals[0].id}` : ''
@@ -563,10 +576,13 @@ export const SaleInvoicesPage: React.FC = () => {
   const editTax = isEditDineIn ? +(editSubtotal * (Math.max(0, editTaxRate) / 100)).toFixed(2) : 0;
   const editServiceCharge = isEditDineIn ? Math.max(0, editServiceChargeAmount) : 0;
   const editDeliveryCharge = isEditDelivery ? Math.max(0, editDeliveryChargeAmount) : 0;
-  // Preserve the discount already applied to this invoice. Invoice editing does
-  // not offer a new discount control, but the payable total must stay net of it.
-  const editDiscountPercent = Math.min(100, Math.max(0, Number(editingOrder?.discountPercent || 0)));
-  const editDiscountAmount = +(editSubtotal * editDiscountPercent / 100).toFixed(2);
+  // Discount is applied to the item subtotal, like the POS checkout screen, so
+  // tax/service/delivery continue to be calculated on the undiscounted subtotal.
+  const appliedEditDiscountPercent = Math.min(
+    100,
+    Math.max(0, Number(editDiscountPercent) || 0)
+  );
+  const editDiscountAmount = +(editSubtotal * appliedEditDiscountPercent / 100).toFixed(2);
   const editTotal = Math.max(
     0,
     +(editSubtotal + editTax + editServiceCharge + editDeliveryCharge - editDiscountAmount).toFixed(2)
@@ -609,7 +625,7 @@ export const SaleInvoicesPage: React.FC = () => {
       deliveryCharge: isEditDelivery ? editDeliveryCharge : 0,
       tax: isEditDineIn ? editTax : 0,
       taxRate: isEditDineIn ? editTaxRate : 0,
-      discountPercent: editDiscountPercent,
+      discountPercent: appliedEditDiscountPercent,
       discountAmount: editDiscountAmount,
       total: editTotal,
       totalPaid: editPaidAmount,
@@ -1337,7 +1353,7 @@ export const SaleInvoicesPage: React.FC = () => {
               <div>
                 <h3 className="modal-title">✏️ Edit Sale Invoice #{editingOrder.orderNumber}</h3>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Modify dishes, quantities, order type, customer details, and payment status
+                  Modify dishes, quantities, order type, customer details, discount, and payment status
                 </span>
               </div>
               <button className="btn btn-secondary btn-sm" onClick={() => setEditModalOpen(false)}>
@@ -1545,7 +1561,78 @@ export const SaleInvoicesPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3. Payment Status */}
+                {/* 3. Discount (same orders.discount permission as POS) */}
+                {canApplyDiscount && (
+                  <div
+                    style={{
+                      background: 'var(--bg-box-alt)',
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-md)',
+                      border: '1px solid var(--border-color)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                      <label className="form-label" style={{ marginBottom: 0 }}>
+                        🏷️ Discount (%):
+                      </label>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#f87171' }}>
+                        {appliedEditDiscountPercent}% = -{formatPKR(editDiscountAmount)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <div style={{ position: 'relative', flex: 1 }}>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.5"
+                          className="form-input"
+                          style={{ padding: '6px 28px 6px 10px', fontSize: '13px', fontWeight: 700 }}
+                          value={editDiscountPercent === 0 ? '' : editDiscountPercent}
+                          placeholder="0"
+                          onChange={(e) =>
+                            setEditDiscountPercent(
+                              Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
+                            )
+                          }
+                        />
+                        <span
+                          style={{
+                            position: 'absolute',
+                            right: '10px',
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            fontWeight: 700,
+                            fontSize: '12px',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          %
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        {[0, 5, 10, 15].map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            className={`btn btn-sm ${
+                              appliedEditDiscountPercent === p ? 'btn-primary' : 'btn-secondary'
+                            }`}
+                            style={{ padding: '4px 7px', fontSize: '11px', fontWeight: 700 }}
+                            onClick={() => setEditDiscountPercent(p)}
+                          >
+                            {p}%
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. Payment Status */}
                 <div className="form-group">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                     <label className="form-label" style={{ margin: 0 }}>Payment Status</label>
@@ -1827,6 +1914,15 @@ export const SaleInvoicesPage: React.FC = () => {
                       <span>Delivery Charges</span>
                       <span style={{ color: editDeliveryCharge > 0 ? '#38bdf8' : 'inherit', fontWeight: editDeliveryCharge > 0 ? 700 : 400 }}>
                         {formatPKR(editDeliveryCharge)}
+                      </span>
+                    </div>
+                  )}
+
+                  {editDiscountAmount > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                      <span>Discount ({appliedEditDiscountPercent}%)</span>
+                      <span style={{ color: '#f87171', fontWeight: 700 }}>
+                        -{formatPKR(editDiscountAmount)}
                       </span>
                     </div>
                   )}

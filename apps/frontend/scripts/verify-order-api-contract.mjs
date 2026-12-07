@@ -45,6 +45,10 @@ const checks = [
     /editSubtotal[\s\S]*?-\s*editDiscountAmount/.test(invoices),
   ],
   [
+    'invoice edit exposes a discount control to orders.discount holders',
+    /Edit Sale Invoice[\s\S]*?canApplyDiscount[\s\S]*?setEditDiscountPercent/.test(invoices),
+  ],
+  [
     'support impersonation is stored per tab, not in the tenant session',
     enterSupportBody.includes('sessionStorage.setItem(SUPPORT_ACCESS_TOKEN_KEY') &&
       !enterSupportBody.includes('localStorage.setItem(ACCESS_TOKEN_KEY'),
