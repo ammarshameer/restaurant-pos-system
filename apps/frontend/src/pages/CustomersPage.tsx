@@ -223,8 +223,10 @@ export const CustomersPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Table Card */}
-      <div style={{ background: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+      {/* Table Card. flexShrink:0 keeps the list at its full content height so
+          .page-container (a fixed-height scroll area) can actually scroll;
+          otherwise the card shrinks to the viewport and clips the rows. */}
+      <div style={{ background: 'var(--bg-card)', borderRadius: '12px', border: '1px solid var(--border-color)', overflow: 'hidden', flexShrink: 0 }}>
         {loading ? (
           <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading customers...</div>
         ) : customers.length === 0 ? (
