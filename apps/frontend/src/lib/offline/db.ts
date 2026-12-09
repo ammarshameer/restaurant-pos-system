@@ -1,6 +1,16 @@
 import Dexie, { type Table } from 'dexie';
 import type { MenuItem } from '../../store/slices/menuSlice';
 import type { Customer } from '../../api/customer.api';
+import {
+  isAgentAvailable,
+  agentListOutbox,
+  agentQueueInvoice,
+  agentGetOutboxEntry,
+  agentUpdateOutbox,
+  agentRemoveOutbox,
+  agentCountOutbox,
+  agentSyncNow,
+} from './agentOutbox';
 
 /**
  * IndexedDB store for POS offline mode (Dexie).
@@ -268,6 +278,16 @@ function isQuotaError(err: any): boolean {
 }
 
 export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
+  // Prefer the local print-agent outbox (disk-backed, survives browser
+  // clearing and can sync even when the POS tab is closed) when available.
+  try {
+    if (await isAgentAvailable()) {
+      await agentQueueInvoice(entry);
+      return;
+    }
+  } catch {
+    // fall back to browser storage
+  }
   await ensureOfflineDbReady();
   try {
     await offlineDb.outbox.put(entry);
@@ -288,6 +308,13 @@ export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
 }
 
 export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
+  try {
+    if (await isAgentAvailable()) {
+      return await agentListOutbox(restaurantId);
+    }
+  } catch {
+    // fall back to browser storage
+  }
   await ensureOfflineDbReady();
   // Deliberately a full scan + in-memory filter instead of the restaurantId
   // index, and a sort that tolerates non-string createdAt values: this read
@@ -301,6 +328,9 @@ export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]
 }
 
 export async function getOutboxEntry(clientRef: string): Promise<OutboxInvoice | undefined> {
+  try {
+    if (await isAgentAvailable()) return await agentGetOutboxEntry(clientRef);
+  } catch {}
   await ensureOfflineDbReady();
   return offlineDb.outbox.get(clientRef);
 }
@@ -351,16 +381,31 @@ export async function updateOutbox(
   clientRef: string,
   changes: Partial<OutboxInvoice>
 ): Promise<void> {
+  try {
+    if (await isAgentAvailable()) {
+      await agentUpdateOutbox(clientRef, changes);
+      return;
+    }
+  } catch {}
   await ensureOfflineDbReady();
   await offlineDb.outbox.update(clientRef, changes);
 }
 
 export async function removeOutbox(clientRef: string): Promise<void> {
+  try {
+    if (await isAgentAvailable()) {
+      await agentRemoveOutbox(clientRef);
+      return;
+    }
+  } catch {}
   await ensureOfflineDbReady();
   await offlineDb.outbox.delete(clientRef);
 }
 
 export async function countOutbox(restaurantId?: string): Promise<number> {
+  try {
+    if (await isAgentAvailable()) return await agentCountOutbox(restaurantId);
+  } catch {}
   await ensureOfflineDbReady();
   if (!restaurantId) return offlineDb.outbox.count();
   // Same full-scan rationale as listOutbox: never let an index read throw

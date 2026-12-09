@@ -11,6 +11,7 @@ import {
   requestPersistentStorage,
   updateOutbox,
 } from './db';
+import { isAgentAvailable, agentSyncNow } from './agentOutbox';
 import { refreshMenuCache } from './menuCache';
 import { refreshCustomersCache } from './customersCache';
 import { refreshOfflinePermit } from './permit';
@@ -44,6 +45,41 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
   if (!restaurantId) return { synced: 0, remaining: 0 };
   if (flushing) return { synced: 0, remaining: await countOutbox(restaurantId) };
   if (!isOnline()) return { synced: 0, remaining: await countOutbox(restaurantId) };
+
+  // If the local Go agent is available, let it sync its disk-backed outbox.
+  // The agent can also sync in the background when this tab is closed.
+  try {
+    if (await isAgentAvailable()) {
+      // Refresh permit from the frontend too so revocation takes effect on
+      // online check-in even when the agent owns the outbox sync.
+      try {
+        const permit = await refreshOfflinePermit(restaurantId);
+        if (!permit.offlineEnabled && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('offline-permit-revoked', { detail: { restaurantId } }));
+        }
+      } catch {
+        // best-effort
+      }
+      const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('auth_token') || localStorage.getItem('pos_token'))) || undefined;
+      const envUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
+      const backendUrl = envUrl
+        ? (envUrl.startsWith('http') ? envUrl : `${window.location.origin}${envUrl.startsWith('/') ? '' : '/'}${envUrl}`)
+        : `${window.location.origin}/api`;
+      const res = await agentSyncNow({ backendUrl, restaurantId, syncToken: token || undefined });
+      const remaining = res.remaining ?? (await countOutbox(restaurantId).catch(() => 0));
+      if (typeof window !== 'undefined') {
+        if ((res.synced || 0) > 0) {
+          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining } }));
+        }
+        if (res.failed) {
+          window.dispatchEvent(new CustomEvent('offline-outbox-sync-error', { detail: { failed: res.failed, remaining } }));
+        }
+      }
+      return { synced: res.synced || 0, remaining, failed: res.failed };
+    }
+  } catch {
+    // fall through to browser-side sync
+  }
 
   flushing = true;
   let synced = 0;
