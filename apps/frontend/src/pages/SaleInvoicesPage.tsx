@@ -1273,7 +1273,7 @@ export const SaleInvoicesPage: React.FC = () => {
                           style={{
                             marginTop: '4px',
                             display: 'inline-block',
-                            padding: '2px 8px',
+                            padding: '4px 10px',
                             borderRadius: '999px',
                             background: 'rgba(245, 158, 11, 0.15)',
                             border: '1px solid #f59e0b',
@@ -1740,7 +1740,7 @@ export const SaleInvoicesPage: React.FC = () => {
                       </div>
                       <select
                         className="input-field"
-                        style={{ width: '120px', height: '32px', padding: '0 8px' }}
+                        style={{ width: '120px', minHeight: '36px', padding: '0 8px' }}
                         value={editPaymentMethod}
                         onChange={(e) => setEditPaymentMethod(e.target.value)}
                         aria-label="Remaining payment method"
