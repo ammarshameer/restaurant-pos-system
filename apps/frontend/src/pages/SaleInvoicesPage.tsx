@@ -1093,130 +1093,81 @@ export const SaleInvoicesPage: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div
-        style={{
-          background: 'var(--bg-secondary)',
-          padding: '16px',
-          borderRadius: 'var(--radius-lg)',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            type="text"
-            className="form-input"
-            placeholder="🔍 Search by Invoice #, Customer Name, Phone, or Dish..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ flex: 1, minWidth: '280px' }}
-          />
-        </div>
-
-        {/* Date Filter */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Date:</span>
-          {([
-            { id: 'all', label: 'All Dates' },
-            { id: 'today', label: 'Today' },
-            { id: 'yesterday', label: 'Yesterday' },
-            { id: 'week', label: 'Last 7 Days' },
-            { id: 'month', label: 'This Month' },
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`btn btn-sm ${dateRange === tab.id ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setDateRange(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: dateRange === 'custom' ? 'var(--bg-elevated)' : 'var(--bg-secondary)',
-              border: `1px solid ${dateRange === 'custom' ? 'var(--primary)' : 'var(--border-color)'}`,
-              borderRadius: 'var(--radius-md)',
-              padding: '4px 10px',
-              fontSize: '12px',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <span>📅 Pick a date</span>
+      <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+        <div className="filters-bar" style={{ alignItems: 'flex-end' }}>
+          <div className="form-group" style={{ flex: '1 1 280px', minWidth: '220px', marginBottom: 0 }}>
+            <label className="form-label">Search</label>
             <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setDateRange('custom');
-              }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontSize: '12px',
-                outline: 'none',
-              }}
+              type="text"
+              className="form-input"
+              placeholder="Search by invoice #, customer, phone, or item..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
             />
-          </label>
-          {businessDayStartHour > 0 && (
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
-              (Shift day starts {formatBusinessHourLabel(businessDayStartHour)})
-            </span>
+          </div>
+
+          <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
+            <label className="form-label">Date</label>
+            <select
+              className="form-select"
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value as InvoiceDateRange)}
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="week">Last 7 Days</option>
+              <option value="month">This Month</option>
+              <option value="custom">Custom Date</option>
+            </select>
+          </div>
+
+          {dateRange === 'custom' && (
+            <div className="form-group" style={{ flex: '0 1 180px', minWidth: '160px', marginBottom: 0 }}>
+              <label className="form-label">Pick Date</label>
+              <input
+                type="date"
+                className="form-input"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+              />
+            </div>
           )}
-        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          {/* Order Type Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Type:</span>
-            {(['ALL', 'DINE_IN', 'TAKE_AWAY', 'DELIVERY'] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                className={`btn btn-sm ${selectedOrderType === type ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSelectedOrderType(type)}
-              >
-                {type === 'ALL'
-                  ? 'All Types'
-                  : type === 'DINE_IN'
-                  ? '🍽️ Dine In'
-                  : type === 'TAKE_AWAY'
-                  ? '🛍️ Take Away'
-                  : '🛵 Delivery'}
-              </button>
-            ))}
+          <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
+            <label className="form-label">Order Type</label>
+            <select
+              className="form-select"
+              value={selectedOrderType}
+              onChange={(e) => setSelectedOrderType(e.target.value as 'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY')}
+            >
+              <option value="ALL">All Types</option>
+              <option value="DINE_IN">Dine In</option>
+              <option value="TAKE_AWAY">Take Away</option>
+              <option value="DELIVERY">Delivery</option>
+            </select>
           </div>
 
-          {/* Payment Status Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Payment:</span>
-            {(['ALL', 'PAID', 'PARTIAL', 'UDHAAR', 'UNPAID'] as const).map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`btn btn-sm ${selectedPaymentStatus === status ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSelectedPaymentStatus(status)}
-              >
-                {status === 'ALL'
-                  ? 'All Status'
-                  : status === 'PAID'
-                  ? '🟢 Paid'
-                  : status === 'PARTIAL'
-                  ? '🟡 Partial'
-                  : status === 'UDHAAR'
-                  ? '💳 Udhaar'
-                  : '⏳ Unpaid'}
-              </button>
-            ))}
+          <div className="form-group" style={{ flex: '0 1 200px', minWidth: '180px', marginBottom: 0 }}>
+            <label className="form-label">Payment Status</label>
+            <select
+              className="form-select"
+              value={selectedPaymentStatus}
+              onChange={(e) => setSelectedPaymentStatus(e.target.value as 'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID')}
+            >
+              <option value="ALL">All Status</option>
+              <option value="PAID">Paid</option>
+              <option value="PARTIAL">Partially Paid</option>
+              <option value="UDHAAR">Udhaar / Credit</option>
+              <option value="UNPAID">Unpaid</option>
+            </select>
           </div>
         </div>
+        {businessDayStartHour > 0 && (
+          <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Shift day starts {formatBusinessHourLabel(businessDayStartHour)}
+          </div>
+        )}
       </div>
 
       {/* Invoices Data Table */}
