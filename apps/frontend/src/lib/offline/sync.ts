@@ -5,6 +5,7 @@ import { getCurrentRestaurantId } from '../session';
 import {
   countOutbox,
   listOutbox,
+  migrateLocalOutboxToAgent,
   recoverStaleSyncingEntries,
   removeOutbox,
   requestBackgroundSync,
@@ -48,37 +49,59 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
 
   // If the local Go agent is available, let it sync its disk-backed outbox.
   // The agent can also sync in the background when this tab is closed.
-  try {
-    if (await isAgentAvailable()) {
-      // Refresh permit from the frontend too so revocation takes effect on
-      // online check-in even when the agent owns the outbox sync.
-      try {
-        const permit = await refreshOfflinePermit(restaurantId);
-        if (!permit.offlineEnabled && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('offline-permit-revoked', { detail: { restaurantId } }));
-        }
-      } catch {
-        // best-effort
+  // IMPORTANT: also migrate/flush any browser-stored (IndexedDB) entries to
+  // avoid split-brain where sales saved while agent was down become invisible.
+  let agentAvailable = false;
+  try { agentAvailable = await isAgentAvailable(); } catch { agentAvailable = false; }
+  if (agentAvailable) {
+    // Refresh permit from the frontend too so revocation takes effect on
+    // online check-in even when the agent owns the outbox sync.
+    try {
+      const permit = await refreshOfflinePermit(restaurantId);
+      if (!permit.offlineEnabled && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('offline-permit-revoked', { detail: { restaurantId } }));
       }
-      const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('auth_token') || localStorage.getItem('pos_token'))) || undefined;
-      const envUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
-      const backendUrl = envUrl
-        ? (envUrl.startsWith('http') ? envUrl : `${window.location.origin}${envUrl.startsWith('/') ? '' : '/'}${envUrl}`)
-        : `${window.location.origin}/api`;
+    } catch {
+      // best-effort
+    }
+    const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('auth_token') || localStorage.getItem('pos_token'))) || undefined;
+    const envUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
+    const backendUrl = envUrl
+      ? (envUrl.startsWith('http') ? envUrl : `${window.location.origin}${envUrl.startsWith('/') ? '' : '/'}${envUrl}`)
+      : `${window.location.origin}/api`;
+    try {
+      // Migrate browser-stored entries into the agent only when we can give the
+      // agent a usable sync config/token; otherwise keep local entries so the
+      // browser-side fallback can still sync them.
+      if (token) {
+        try { await migrateLocalOutboxToAgent(restaurantId); } catch {}
+      }
       const res = await agentSyncNow({ backendUrl, restaurantId, syncToken: token || undefined });
       const remaining = res.remaining ?? (await countOutbox(restaurantId).catch(() => 0));
-      if (typeof window !== 'undefined') {
-        if ((res.synced || 0) > 0) {
-          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining } }));
+      // If agent couldn't sync (not configured / auth expired) but we still
+      // have local entries, fall through to browser-side sync below.
+      if (!res.failed) {
+        // Agent synced fine; try to migrate any remaining local leftovers now.
+        try { await migrateLocalOutboxToAgent(restaurantId); } catch {}
+        if (typeof window !== 'undefined' && (res.synced || 0) > 0) {
+          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining: await countOutbox(restaurantId).catch(() => remaining) } }));
         }
-        if (res.failed) {
-          window.dispatchEvent(new CustomEvent('offline-outbox-sync-error', { detail: { failed: res.failed, remaining } }));
-        }
+        return { synced: res.synced || 0, remaining: await countOutbox(restaurantId).catch(() => remaining), failed: res.failed };
       }
-      return { synced: res.synced || 0, remaining, failed: res.failed };
+      // Agent failed. If we didn't migrate local (no token), let browser sync local entries.
+      if (!token) {
+        // fall through to browser-side sync for local entries
+      } else {
+        // We migrated local into agent; agent owns them now (durable). Report failure.
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('offline-outbox-sync-error', { detail: { failed: res.failed, remaining } }));
+          if ((res.synced || 0) > 0) window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining } }));
+        }
+        return { synced: res.synced || 0, remaining, failed: res.failed };
+      }
+    } catch {
+      // fall through to browser-side sync
     }
-  } catch {
-    // fall through to browser-side sync
   }
 
   flushing = true;

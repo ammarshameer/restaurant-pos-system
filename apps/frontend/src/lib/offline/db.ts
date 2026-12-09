@@ -277,17 +277,7 @@ function isQuotaError(err: any): boolean {
   );
 }
 
-export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
-  // Prefer the local print-agent outbox (disk-backed, survives browser
-  // clearing and can sync even when the POS tab is closed) when available.
-  try {
-    if (await isAgentAvailable()) {
-      await agentQueueInvoice(entry);
-      return;
-    }
-  } catch {
-    // fall back to browser storage
-  }
+async function putLocalOutbox(entry: OutboxInvoice): Promise<void> {
   await ensureOfflineDbReady();
   try {
     await offlineDb.outbox.put(entry);
@@ -303,33 +293,92 @@ export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
       err
     );
   }
-  // Best-effort durability hint; never blocks the saved sale.
   void requestPersistentStorage();
 }
 
-export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
-  try {
-    if (await isAgentAvailable()) {
-      return await agentListOutbox(restaurantId);
-    }
-  } catch {
-    // fall back to browser storage
-  }
+async function listLocalOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
   await ensureOfflineDbReady();
-  // Deliberately a full scan + in-memory filter instead of the restaurantId
-  // index, and a sort that tolerates non-string createdAt values: this read
-  // is shared by the Sale Invoices pending list and the sync engine, so a
-  // single malformed/legacy row must never throw here and take every queued
-  // invoice (and the whole sync run) down with it. The outbox is tiny — a
-  // scan costs nothing.
   const rows = await offlineDb.outbox.toArray();
   const scoped = restaurantId ? rows.filter((row) => row.restaurantId === restaurantId) : rows;
   return scoped.sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
 }
 
+export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
+  // Prefer the local print-agent outbox (disk-backed, survives browser
+  // clearing and can sync even when the POS tab is closed) when available.
+  try {
+    if (await isAgentAvailable()) {
+      await agentQueueInvoice(entry);
+      // Remove any stale local duplicate so we don't end up with split-brain.
+      try { await ensureOfflineDbReady(); await offlineDb.outbox.delete(entry.clientRef); } catch {}
+      return;
+    }
+  } catch {
+    // fall back to browser storage
+  }
+  await putLocalOutbox(entry);
+}
+
+/** Migrate any browser-stored outbox entries into the agent outbox (idempotent). */
+export async function migrateLocalOutboxToAgent(restaurantId?: string): Promise<number> {
+  let agentOk = false;
+  try { agentOk = await isAgentAvailable(); } catch { agentOk = false; }
+  if (!agentOk) return 0;
+  const local = await listLocalOutbox(restaurantId).catch(() => [] as OutboxInvoice[]);
+  let moved = 0;
+  for (const entry of local) {
+    try {
+      await agentQueueInvoice(entry);
+      await ensureOfflineDbReady();
+      await offlineDb.outbox.delete(entry.clientRef);
+      moved += 1;
+    } catch {
+      // keep local copy; we'll retry later
+    }
+  }
+  return moved;
+}
+
+export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
+  // Merge agent (disk) and local (IndexedDB) views to avoid split-brain when
+  // the agent appears/disappears between calls.
+  let agentRows: OutboxInvoice[] | null = null;
+  try {
+    if (await isAgentAvailable()) agentRows = await agentListOutbox(restaurantId);
+  } catch {
+    agentRows = null;
+  }
+  const localRows = await listLocalOutbox(restaurantId).catch(() => [] as OutboxInvoice[]);
+
+  if (agentRows === null) return localRows;
+  if (localRows.length === 0) return agentRows;
+
+  // Union by clientRef, prefer the agent copy; migrate local-only entries and
+  // clean up local duplicates that already exist in the agent.
+  const byRef = new Map<string, OutboxInvoice>();
+  for (const r of agentRows) byRef.set(r.clientRef, r);
+  for (const r of localRows) {
+    if (!byRef.has(r.clientRef)) {
+      byRef.set(r.clientRef, r);
+      // best-effort migrate local-only entry into agent
+      void agentQueueInvoice(r).then(async () => {
+        try { await ensureOfflineDbReady(); await offlineDb.outbox.delete(r.clientRef); } catch {}
+      }).catch(() => {});
+    } else {
+      // duplicate exists in agent; remove local copy
+      void (async () => { try { await ensureOfflineDbReady(); await offlineDb.outbox.delete(r.clientRef); } catch {} })();
+    }
+  }
+  return Array.from(byRef.values()).sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')));
+}
+
 export async function getOutboxEntry(clientRef: string): Promise<OutboxInvoice | undefined> {
   try {
-    if (await isAgentAvailable()) return await agentGetOutboxEntry(clientRef);
+    if (await isAgentAvailable()) {
+      const found = await agentGetOutboxEntry(clientRef);
+      if (found) return found;
+      // fall through to local (may be a not-yet-migrated entry)
+    }
   } catch {}
   await ensureOfflineDbReady();
   return offlineDb.outbox.get(clientRef);
@@ -381,37 +430,51 @@ export async function updateOutbox(
   clientRef: string,
   changes: Partial<OutboxInvoice>
 ): Promise<void> {
+  let agentDone = false;
   try {
     if (await isAgentAvailable()) {
       await agentUpdateOutbox(clientRef, changes);
-      return;
+      agentDone = true;
     }
   } catch {}
-  await ensureOfflineDbReady();
-  await offlineDb.outbox.update(clientRef, changes);
+  // Always apply to local too if it exists (handles split-brain/migration window).
+  try {
+    await ensureOfflineDbReady();
+    const local = await offlineDb.outbox.get(clientRef);
+    if (local) await offlineDb.outbox.update(clientRef, changes);
+    else if (!agentDone) await offlineDb.outbox.update(clientRef, changes);
+  } catch {
+    // if agent handled it, local failure is non-fatal
+    if (!agentDone) throw new Error('Failed to update offline outbox entry');
+  }
 }
 
 export async function removeOutbox(clientRef: string): Promise<void> {
+  let agentDone = false;
   try {
     if (await isAgentAvailable()) {
       await agentRemoveOutbox(clientRef);
-      return;
+      agentDone = true;
     }
   } catch {}
-  await ensureOfflineDbReady();
-  await offlineDb.outbox.delete(clientRef);
+  try {
+    await ensureOfflineDbReady();
+    await offlineDb.outbox.delete(clientRef);
+  } catch {
+    if (!agentDone) throw new Error('Failed to remove offline outbox entry');
+  }
 }
 
 export async function countOutbox(restaurantId?: string): Promise<number> {
+  // Use merged view to avoid split-brain undercount.
   try {
-    if (await isAgentAvailable()) return await agentCountOutbox(restaurantId);
-  } catch {}
-  await ensureOfflineDbReady();
-  if (!restaurantId) return offlineDb.outbox.count();
-  // Same full-scan rationale as listOutbox: never let an index read throw
-  // inside the sync engine's bookkeeping.
-  const rows = await offlineDb.outbox.toArray();
-  return rows.filter((row) => row.restaurantId === restaurantId).length;
+    const rows = await listOutbox(restaurantId);
+    return rows.length;
+  } catch {
+    await ensureOfflineDbReady();
+    const rows = await offlineDb.outbox.toArray().catch(() => [] as OutboxInvoice[]);
+    return (restaurantId ? rows.filter((row) => row.restaurantId === restaurantId) : rows).length;
+  }
 }
 
 export interface OutboxStats {

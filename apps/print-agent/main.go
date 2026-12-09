@@ -366,6 +366,8 @@ func (s *agentServer) handleOutboxSync(w http.ResponseWriter, r *http.Request) {
 func main() {
 	cfg := loadConfig()
 	store := newOfflineStore(cfg.OutboxPath)
+	_ = store.loadSyncConfig()
+	store.recoverStaleSyncing()
 	handler := newHandlerWithStore(cfg, listPrinters, rawPrint, store)
 	store.startBackgroundSync(cfg)
 

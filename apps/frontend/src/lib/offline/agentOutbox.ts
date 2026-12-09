@@ -50,8 +50,8 @@ export async function agentQueueInvoice(entry: OutboxInvoice): Promise<void> {
   if (!res.ok || !data?.success) throw new Error(data?.error || 'agent outbox write failed');
 }
 
-export async function agentGetOutboxEntry(clientRef: string): Promise<OutboxInvoice | undefined> {
-  const items = await agentListOutbox();
+export async function agentGetOutboxEntry(clientRef: string, restaurantId?: string): Promise<OutboxInvoice | undefined> {
+  const items = await agentListOutbox(restaurantId);
   return items.find((i) => i.clientRef === clientRef);
 }
 

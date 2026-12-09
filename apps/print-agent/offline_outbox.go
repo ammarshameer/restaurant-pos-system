@@ -226,7 +226,23 @@ type syncConfig struct {
 	SyncToken    string `json:"syncToken"`
 }
 
+func isNonRetryableSyncStatus(status int) bool {
+	if status >= 400 && status < 500 {
+		switch status {
+		case 401, 403, 408, 425, 429:
+			return false // auth/rate-limit/timeout: retry later (or stop for auth)
+		default:
+			return true // includes 409/validation: needs review, do not block queue
+		}
+	}
+	return false
+}
+
+func isAuthSyncStatus(status int) bool { return status == 401 || status == 403 }
+
 func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, error) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 	effective := cfg
 	s.mu.Lock()
 	last := s.lastSync
@@ -241,10 +257,17 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 	merge(override)
 	if strings.TrimSpace(override.BackendURL) != "" || strings.TrimSpace(override.SyncToken) != "" || strings.TrimSpace(override.RestaurantID) != "" {
 		s.mu.Lock(); s.lastSync = syncConfig{BackendURL: effective.BackendURL, RestaurantID: effective.RestaurantID, SyncToken: effective.SyncToken}; s.mu.Unlock()
+		_ = s.persistSyncConfig()
 	}
 	if effective.BackendURL == "" || effective.SyncToken == "" || effective.RestaurantID == "" {
-		items, _ := s.list(effective.RestaurantID)
-		return syncResult{Remaining: len(items), Failed: "sync not configured (backendUrl/syncToken/restaurantId missing)"}, nil
+		// try persisted config (survives restart)
+		_ = s.loadSyncConfig()
+		s.mu.Lock(); last = s.lastSync; s.mu.Unlock()
+		merge(last)
+		if effective.BackendURL == "" || effective.SyncToken == "" || effective.RestaurantID == "" {
+			items, _ := s.list(effective.RestaurantID)
+			return syncResult{Remaining: len(items), Failed: "sync not configured (backendUrl/syncToken/restaurantId missing)"}, nil
+		}
 	}
 	entries, err := s.list(effective.RestaurantID)
 	if err != nil {
@@ -255,10 +278,19 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 	for _, entry := range entries {
 		_, _ = s.update(entry.ClientRef, map[string]any{"status": "SYNCING", "syncingSince": time.Now().UTC().Format(time.RFC3339)})
 		// create order
-		orderID, err := postJSON(effective, "/api/orders", entry.Payload)
+		orderID, statusCode, err := postJSON(effective, "/api/orders", entry.Payload)
 		if err != nil {
 			failed = err.Error()
-			_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": failed})
+			msg := failed
+			if isAuthSyncStatus(statusCode) {
+				msg = "Sign in required to sync: " + failed
+			} else if isNonRetryableSyncStatus(statusCode) {
+				msg = "Needs review (will not retry automatically): " + failed
+			}
+			_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
+			if isNonRetryableSyncStatus(statusCode) {
+				continue
+			}
 			break
 		}
 		// payment
@@ -279,9 +311,18 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 				}
 			}
 			pb, _ := json.Marshal(pay)
-			if _, err := postJSON(effective, "/api/payments", pb); err != nil {
+			if _, statusCode, err := postJSON(effective, "/api/payments", pb); err != nil {
 				failed = err.Error()
-				_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": failed})
+				msg := failed
+				if isAuthSyncStatus(statusCode) {
+					msg = "Sign in required to sync: " + failed
+				} else if isNonRetryableSyncStatus(statusCode) {
+					msg = "Needs review (will not retry automatically): " + failed
+				}
+				_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
+				if isNonRetryableSyncStatus(statusCode) {
+					continue
+				}
 				break
 			}
 		}
@@ -292,7 +333,7 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 	return syncResult{Synced: synced, Remaining: remaining, Failed: failed}, nil
 }
 
-func postJSON(cfg config, path string, body []byte) (string, error) {
+func postJSON(cfg config, path string, body []byte) (string, int, error) {
 	base := strings.TrimRight(cfg.BackendURL, "/")
 	// Avoid /api/api when base already includes /api and path does too.
 	if strings.HasSuffix(base, "/api") && strings.HasPrefix(path, "/api/") {
@@ -301,7 +342,7 @@ func postJSON(cfg config, path string, body []byte) (string, error) {
 	url := base + path
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.SyncToken)
@@ -311,7 +352,7 @@ func postJSON(cfg config, path string, body []byte) (string, error) {
 	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -320,22 +361,64 @@ func postJSON(cfg config, path string, body []byte) (string, error) {
 		if msg == "" {
 			msg = resp.Status
 		}
-		return "", fmt.Errorf("sync %s failed: %s", path, msg)
+		return "", resp.StatusCode, fmt.Errorf("sync %s failed: %s", path, msg)
 	}
 	var m map[string]any
 	_ = json.Unmarshal(respBody, &m)
 	if id, ok := m["id"].(string); ok {
-		return id, nil
+		return id, resp.StatusCode, nil
 	}
 	// nested order
 	if o, ok := m["order"].(map[string]any); ok {
 		if id, ok := o["id"].(string); ok {
-			return id, nil
+			return id, resp.StatusCode, nil
 		}
 	}
-	return "", nil
+	return "", resp.StatusCode, nil
 }
 
+
+func (s *offlineStore) configPath() string { return s.path + ".config.json" }
+
+func (s *offlineStore) persistSyncConfig() error {
+	s.mu.Lock()
+	cfg := s.lastSync
+	s.mu.Unlock()
+	if cfg.BackendURL == "" && cfg.RestaurantID == "" && cfg.SyncToken == "" { return nil }
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil { return err }
+	tmp := s.configPath() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil { return err }
+	return os.Rename(tmp, s.configPath())
+}
+
+func (s *offlineStore) loadSyncConfig() error {
+	b, err := os.ReadFile(s.configPath())
+	if err != nil { return err }
+	var cfg syncConfig
+	if err := json.Unmarshal(b, &cfg); err != nil { return err }
+	s.mu.Lock(); s.lastSync = cfg; s.mu.Unlock()
+	return nil
+}
+
+func (s *offlineStore) recoverStaleSyncing() {
+	s.mu.Lock(); defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil { return }
+	changed := false
+	now := time.Now()
+	for i := range f.Entries {
+		if f.Entries[i].Status != "SYNCING" { continue }
+		if f.Entries[i].SyncingSince == "" { f.Entries[i].Status = "PENDING"; f.Entries[i].SyncingSince = ""; changed = true; continue }
+		t, err := time.Parse(time.RFC3339, f.Entries[i].SyncingSince)
+		if err != nil || now.Sub(t) > 90*time.Second {
+			f.Entries[i].Status = "PENDING"
+			f.Entries[i].SyncingSince = ""
+			changed = true
+		}
+	}
+	if changed { _ = s.save(f) }
+}
 
 func (s *offlineStore) startBackgroundSync(cfg config) {
 	go func() {
