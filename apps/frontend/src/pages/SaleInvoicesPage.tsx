@@ -14,7 +14,9 @@ import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
-import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry } from '../lib/offline/db';
+import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry, getOutboxStats, type OutboxStats } from '../lib/offline/db';
+import { flushOfflineOutbox } from '../lib/offline/sync';
+import { useOnlineStatus } from '../lib/connectivity';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
@@ -149,6 +151,10 @@ export const SaleInvoicesPage: React.FC = () => {
 
   // ---- Offline sales awaiting sync (merged into the list) -----------------
   const [pendingInvoices, setPendingInvoices] = useState<InvoiceRow[]>([]);
+  const online = useOnlineStatus();
+  const [outboxStats, setOutboxStats] = useState<OutboxStats>({ total: 0, pending: 0, syncing: 0, failed: 0 });
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
 
   // Shared by the mount/interval/sync-event refresh below and by the
   // pending-row edit/delete handlers, so every path re-reads the outbox the
@@ -162,6 +168,8 @@ export const SaleInvoicesPage: React.FC = () => {
       console.warn('Failed to read the offline outbox:', err);
       return [] as Awaited<ReturnType<typeof listOutbox>>;
     });
+    const stats = await getOutboxStats(restaurantId).catch(() => ({ total: 0, pending: 0, syncing: 0, failed: 0 }));
+    setOutboxStats(stats);
     // Map defensively per entry: one malformed/legacy row is skipped with
     // a warning instead of blanking every other queued invoice.
     const rows: InvoiceRow[] = [];
@@ -186,6 +194,9 @@ export const SaleInvoicesPage: React.FC = () => {
             ? Math.max(0, Number(p.total || 0) - paid)
             : p.amountDue,
           createdAt: entry.createdAt,
+          notes: [p.notes, entry.lastError ? `Sync error: ${entry.lastError} (attempt ${entry.attempts})` : '']
+            .filter(Boolean)
+            .join(' • '),
         } as InvoiceRow);
       } catch (err) {
         console.warn('Skipping malformed offline outbox entry:', entry?.clientRef, err);
@@ -197,6 +208,7 @@ export const SaleInvoicesPage: React.FC = () => {
   useEffect(() => {
     void loadPendingInvoices();
     const onSynced = () => {
+      setLastSyncError(null);
       void loadPendingInvoices();
       // A synced invoice leaves the outbox and becomes a server invoice.
       // Refetch the server list too, otherwise this page keeps showing the
@@ -204,11 +216,18 @@ export const SaleInvoicesPage: React.FC = () => {
       // invoice appears to vanish the moment its Pending row is removed.
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
     };
+    const onSyncError = (e: any) => {
+      const msg = e?.detail?.failed || 'Some offline invoices could not sync.';
+      setLastSyncError(String(msg));
+      void loadPendingInvoices();
+    };
     window.addEventListener('offline-outbox-synced', onSynced);
+    window.addEventListener('offline-outbox-sync-error', onSyncError as any);
     window.addEventListener('online', onSynced);
     const timer = window.setInterval(() => void loadPendingInvoices(), 30_000);
     return () => {
       window.removeEventListener('offline-outbox-synced', onSynced);
+      window.removeEventListener('offline-outbox-sync-error', onSyncError as any);
       window.removeEventListener('online', onSynced);
       window.clearInterval(timer);
     };
@@ -966,11 +985,44 @@ export const SaleInvoicesPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h2 style={{ fontSize: '24px', fontWeight: 800 }}>🧾 Sale Invoices & Order History</h2>
+            {outboxStats.total > 0 && (
+              <span style={{ fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px', background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.35)' }}>
+                {outboxStats.total} pending sync
+              </span>
+            )}
           </div>
           <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
             All invoices and live modifications are stored directly in the backend database.
           </p>
+          {outboxStats.total > 0 && (
+            <p style={{ color: outboxStats.failed > 0 ? '#f87171' : 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
+              {online
+                ? outboxStats.failed > 0
+                  ? `Some offline invoices could not sync (${outboxStats.failed} need attention). ${lastSyncError ? `Last error: ${lastSyncError}` : ''}`
+                  : 'Offline invoices are queued and will sync automatically.'
+                : 'Offline invoices are saved on this device and will sync when internet returns.'}
+            </p>
+          )}
         </div>
+        {outboxStats.total > 0 && online && (
+          <button
+            className="btn btn-secondary"
+            disabled={syncingNow}
+            onClick={async () => {
+              setSyncingNow(true);
+              setLastSyncError(null);
+              try {
+                const res = await flushOfflineOutbox();
+                if (res.failed) setLastSyncError(res.failed);
+                await loadPendingInvoices();
+              } finally {
+                setSyncingNow(false);
+              }
+            }}
+          >
+            {syncingNow ? 'Syncing…' : 'Sync now'}
+          </button>
+        )}
       </div>
 
       {/* KPI Cards */}

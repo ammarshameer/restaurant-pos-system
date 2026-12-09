@@ -249,9 +249,42 @@ export function makeTempInvoiceNumber(clientRef: string): string {
   return `OFF-${clientRef.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase()}`;
 }
 
+export class OfflineStorageError extends Error {
+  constructor(message: string, public cause?: unknown) {
+    super(message);
+    this.name = 'OfflineStorageError';
+  }
+}
+
+function isQuotaError(err: any): boolean {
+  const name = String(err?.name || '');
+  const msg = String(err?.message || '');
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    /quota/i.test(name) ||
+    /quota/i.test(msg)
+  );
+}
+
 export async function queueInvoice(entry: OutboxInvoice): Promise<void> {
   await ensureOfflineDbReady();
-  await offlineDb.outbox.put(entry);
+  try {
+    await offlineDb.outbox.put(entry);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      throw new OfflineStorageError(
+        'Device storage is full, so this offline sale could not be saved. Free up browser storage or connect to the internet, then try again.',
+        err
+      );
+    }
+    throw new OfflineStorageError(
+      'Could not save this offline sale on this device. Please try again or connect to the internet.',
+      err
+    );
+  }
+  // Best-effort durability hint; never blocks the saved sale.
+  void requestPersistentStorage();
 }
 
 export async function listOutbox(restaurantId?: string): Promise<OutboxInvoice[]> {
@@ -334,6 +367,52 @@ export async function countOutbox(restaurantId?: string): Promise<number> {
   // inside the sync engine's bookkeeping.
   const rows = await offlineDb.outbox.toArray();
   return rows.filter((row) => row.restaurantId === restaurantId).length;
+}
+
+export interface OutboxStats {
+  total: number;
+  pending: number;
+  syncing: number;
+  failed: number; // pending with attempts > 0
+}
+
+export async function getOutboxStats(restaurantId?: string): Promise<OutboxStats> {
+  const rows = await listOutbox(restaurantId).catch(() => [] as OutboxInvoice[]);
+  let pending = 0;
+  let syncing = 0;
+  let failed = 0;
+  for (const row of rows) {
+    if (row.status === 'SYNCING') syncing += 1;
+    else pending += 1;
+    if (row.status !== 'SYNCING' && (row.attempts || 0) > 0) failed += 1;
+  }
+  return { total: rows.length, pending, syncing, failed };
+}
+
+/** Best-effort: ask the browser to keep this origin's storage durable. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+    const already = await navigator.storage.persisted().catch(() => false);
+    if (already) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+/** Best-effort: ask the SW to flush the outbox when connectivity returns. */
+export async function requestBackgroundSync(): Promise<void> {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const reg: any = await navigator.serviceWorker.ready;
+    const syncManager = reg?.sync;
+    if (syncManager?.register) {
+      await syncManager.register('offline-outbox-sync');
+    }
+  } catch {
+    // Not supported (e.g. Firefox/Safari) — in-app sync remains the primary path.
+  }
 }
 
 // ---- Meta / permit --------------------------------------------------------

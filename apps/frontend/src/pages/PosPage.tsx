@@ -30,6 +30,7 @@ import {
   type PermitEvaluation,
 } from '../lib/offline/permit';
 import { flushOfflineOutbox } from '../lib/offline/sync';
+import { OfflineStorageError } from '../lib/offline/db';
 
 export type OrderType = 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY';
 
@@ -158,16 +159,25 @@ export const PosPage: React.FC = () => {
     if (!restaurantId) throw new Error('Tenant restaurant ID not available. Please log in.');
     const clientRef: string = newOrder.clientId || newOrder.id;
     const tempNumber = makeTempInvoiceNumber(clientRef);
-    await queueInvoice({
-      clientRef,
-      restaurantId,
-      payload: { ...newOrder, clientRef },
-      payment: payment ? { ...payment, method: 'CASH' } : null,
-      createdAt: newOrder.createdAt || new Date().toISOString(),
-      tempNumber,
-      status: 'PENDING',
-      attempts: 0,
-    });
+    try {
+      await queueInvoice({
+        clientRef,
+        restaurantId,
+        payload: { ...newOrder, clientRef },
+        payment: payment ? { ...payment, method: 'CASH' } : null,
+        createdAt: newOrder.createdAt || new Date().toISOString(),
+        tempNumber,
+        status: 'PENDING',
+        attempts: 0,
+      });
+    } catch (err: any) {
+      if (err instanceof OfflineStorageError) {
+        setNotification(`⚠️ ${err.message}`);
+        setTimeout(() => setNotification(null), 7000);
+        return;
+      }
+      throw err;
+    }
     dispatch(addOrder({ ...newOrder, orderNumber: tempNumber }));
     dispatch(setCurrentOrder({ ...newOrder, orderNumber: tempNumber }));
     setNotification(successMessage);
