@@ -50,9 +50,12 @@ export const NoInternetBanner: React.FC = () => {
     };
     void evaluate();
     const timer = window.setInterval(evaluate, 60_000);
+    const onRevoked = () => void evaluate();
+    window.addEventListener('offline-permit-revoked', onRevoked);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener('offline-permit-revoked', onRevoked);
     };
   }, [online, offlineCapableRoute]);
 

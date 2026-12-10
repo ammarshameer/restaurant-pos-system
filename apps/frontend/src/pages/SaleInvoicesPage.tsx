@@ -14,7 +14,9 @@ import { formatPKR } from '../utils/format';
 import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
-import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry } from '../lib/offline/db';
+import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry, getOutboxStats, type OutboxStats } from '../lib/offline/db';
+import { flushOfflineOutbox } from '../lib/offline/sync';
+import { useOnlineStatus } from '../lib/connectivity';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
@@ -149,6 +151,10 @@ export const SaleInvoicesPage: React.FC = () => {
 
   // ---- Offline sales awaiting sync (merged into the list) -----------------
   const [pendingInvoices, setPendingInvoices] = useState<InvoiceRow[]>([]);
+  const online = useOnlineStatus();
+  const [outboxStats, setOutboxStats] = useState<OutboxStats>({ total: 0, pending: 0, syncing: 0, failed: 0 });
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
 
   // Shared by the mount/interval/sync-event refresh below and by the
   // pending-row edit/delete handlers, so every path re-reads the outbox the
@@ -162,6 +168,8 @@ export const SaleInvoicesPage: React.FC = () => {
       console.warn('Failed to read the offline outbox:', err);
       return [] as Awaited<ReturnType<typeof listOutbox>>;
     });
+    const stats = await getOutboxStats(restaurantId).catch(() => ({ total: 0, pending: 0, syncing: 0, failed: 0 }));
+    setOutboxStats(stats);
     // Map defensively per entry: one malformed/legacy row is skipped with
     // a warning instead of blanking every other queued invoice.
     const rows: InvoiceRow[] = [];
@@ -186,6 +194,9 @@ export const SaleInvoicesPage: React.FC = () => {
             ? Math.max(0, Number(p.total || 0) - paid)
             : p.amountDue,
           createdAt: entry.createdAt,
+          notes: [p.notes, entry.lastError ? `Sync error: ${entry.lastError} (attempt ${entry.attempts})` : '']
+            .filter(Boolean)
+            .join(' • '),
         } as InvoiceRow);
       } catch (err) {
         console.warn('Skipping malformed offline outbox entry:', entry?.clientRef, err);
@@ -197,6 +208,7 @@ export const SaleInvoicesPage: React.FC = () => {
   useEffect(() => {
     void loadPendingInvoices();
     const onSynced = () => {
+      setLastSyncError(null);
       void loadPendingInvoices();
       // A synced invoice leaves the outbox and becomes a server invoice.
       // Refetch the server list too, otherwise this page keeps showing the
@@ -204,11 +216,18 @@ export const SaleInvoicesPage: React.FC = () => {
       // invoice appears to vanish the moment its Pending row is removed.
       void queryClient.invalidateQueries({ queryKey: ['orders'] });
     };
+    const onSyncError = (e: any) => {
+      const msg = e?.detail?.failed || 'Some offline invoices could not sync.';
+      setLastSyncError(String(msg));
+      void loadPendingInvoices();
+    };
     window.addEventListener('offline-outbox-synced', onSynced);
+    window.addEventListener('offline-outbox-sync-error', onSyncError as any);
     window.addEventListener('online', onSynced);
     const timer = window.setInterval(() => void loadPendingInvoices(), 30_000);
     return () => {
       window.removeEventListener('offline-outbox-synced', onSynced);
+      window.removeEventListener('offline-outbox-sync-error', onSyncError as any);
       window.removeEventListener('online', onSynced);
       window.clearInterval(timer);
     };
@@ -966,11 +985,44 @@ export const SaleInvoicesPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <h2 style={{ fontSize: '24px', fontWeight: 800 }}>🧾 Sale Invoices & Order History</h2>
+            {outboxStats.total > 0 && (
+              <span style={{ fontSize: '11px', fontWeight: 700, padding: '4px 10px', borderRadius: '999px', background: 'rgba(245,158,11,0.18)', color: '#fbbf24', border: '1px solid rgba(245,158,11,0.35)' }}>
+                {outboxStats.total} pending sync
+              </span>
+            )}
           </div>
           <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>
             All invoices and live modifications are stored directly in the backend database.
           </p>
+          {outboxStats.total > 0 && (
+            <p style={{ color: outboxStats.failed > 0 ? '#f87171' : 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
+              {online
+                ? outboxStats.failed > 0
+                  ? `Some offline invoices could not sync (${outboxStats.failed} need attention). ${lastSyncError ? `Last error: ${lastSyncError}` : ''}`
+                  : 'Offline invoices are queued and will sync automatically.'
+                : 'Offline invoices are saved on this device and will sync when internet returns.'}
+            </p>
+          )}
         </div>
+        {outboxStats.total > 0 && online && (
+          <button
+            className="btn btn-secondary"
+            disabled={syncingNow}
+            onClick={async () => {
+              setSyncingNow(true);
+              setLastSyncError(null);
+              try {
+                const res = await flushOfflineOutbox();
+                if (res.failed) setLastSyncError(res.failed);
+                await loadPendingInvoices();
+              } finally {
+                setSyncingNow(false);
+              }
+            }}
+          >
+            {syncingNow ? 'Syncing…' : 'Sync now'}
+          </button>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -1041,130 +1093,81 @@ export const SaleInvoicesPage: React.FC = () => {
       </div>
 
       {/* Filter and Search Bar */}
-      <div
-        style={{
-          background: 'var(--bg-secondary)',
-          padding: '16px',
-          borderRadius: 'var(--radius-lg)',
-          border: '1px solid var(--border-color)',
-          marginBottom: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '14px',
-        }}
-      >
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input
-            type="text"
-            className="form-input"
-            placeholder="🔍 Search by Invoice #, Customer Name, Phone, or Dish..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            style={{ flex: 1, minWidth: '280px' }}
-          />
-        </div>
-
-        {/* Date Filter */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Date:</span>
-          {([
-            { id: 'all', label: 'All Dates' },
-            { id: 'today', label: 'Today' },
-            { id: 'yesterday', label: 'Yesterday' },
-            { id: 'week', label: 'Last 7 Days' },
-            { id: 'month', label: 'This Month' },
-          ] as const).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`btn btn-sm ${dateRange === tab.id ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setDateRange(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: dateRange === 'custom' ? 'var(--bg-elevated)' : 'var(--bg-secondary)',
-              border: `1px solid ${dateRange === 'custom' ? 'var(--primary)' : 'var(--border-color)'}`,
-              borderRadius: 'var(--radius-md)',
-              padding: '4px 10px',
-              fontSize: '12px',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <span>📅 Pick a date</span>
+      <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+        <div className="filters-bar" style={{ alignItems: 'flex-end' }}>
+          <div className="form-group" style={{ flex: '1 1 280px', minWidth: '220px', marginBottom: 0 }}>
+            <label className="form-label">Search</label>
             <input
-              type="date"
-              value={selectedDate}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setDateRange('custom');
-              }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-primary)',
-                fontSize: '12px',
-                outline: 'none',
-              }}
+              type="text"
+              className="form-input"
+              placeholder="Search by invoice #, customer, phone, or item..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
             />
-          </label>
-          {businessDayStartHour > 0 && (
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
-              (Shift day starts {formatBusinessHourLabel(businessDayStartHour)})
-            </span>
+          </div>
+
+          <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
+            <label className="form-label">Date</label>
+            <select
+              className="form-select"
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value as InvoiceDateRange)}
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="week">Last 7 Days</option>
+              <option value="month">This Month</option>
+              <option value="custom">Custom Date</option>
+            </select>
+          </div>
+
+          {dateRange === 'custom' && (
+            <div className="form-group" style={{ flex: '0 1 180px', minWidth: '160px', marginBottom: 0 }}>
+              <label className="form-label">Pick Date</label>
+              <input
+                type="date"
+                className="form-input"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+              />
+            </div>
           )}
-        </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-          {/* Order Type Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Type:</span>
-            {(['ALL', 'DINE_IN', 'TAKE_AWAY', 'DELIVERY'] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                className={`btn btn-sm ${selectedOrderType === type ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSelectedOrderType(type)}
-              >
-                {type === 'ALL'
-                  ? 'All Types'
-                  : type === 'DINE_IN'
-                  ? '🍽️ Dine In'
-                  : type === 'TAKE_AWAY'
-                  ? '🛍️ Take Away'
-                  : '🛵 Delivery'}
-              </button>
-            ))}
+          <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
+            <label className="form-label">Order Type</label>
+            <select
+              className="form-select"
+              value={selectedOrderType}
+              onChange={(e) => setSelectedOrderType(e.target.value as 'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY')}
+            >
+              <option value="ALL">All Types</option>
+              <option value="DINE_IN">Dine In</option>
+              <option value="TAKE_AWAY">Take Away</option>
+              <option value="DELIVERY">Delivery</option>
+            </select>
           </div>
 
-          {/* Payment Status Filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}>Payment:</span>
-            {(['ALL', 'PAID', 'PARTIAL', 'UDHAAR', 'UNPAID'] as const).map((status) => (
-              <button
-                key={status}
-                type="button"
-                className={`btn btn-sm ${selectedPaymentStatus === status ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSelectedPaymentStatus(status)}
-              >
-                {status === 'ALL'
-                  ? 'All Status'
-                  : status === 'PAID'
-                  ? '🟢 Paid'
-                  : status === 'PARTIAL'
-                  ? '🟡 Partial'
-                  : status === 'UDHAAR'
-                  ? '💳 Udhaar'
-                  : '⏳ Unpaid'}
-              </button>
-            ))}
+          <div className="form-group" style={{ flex: '0 1 200px', minWidth: '180px', marginBottom: 0 }}>
+            <label className="form-label">Payment Status</label>
+            <select
+              className="form-select"
+              value={selectedPaymentStatus}
+              onChange={(e) => setSelectedPaymentStatus(e.target.value as 'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID')}
+            >
+              <option value="ALL">All Status</option>
+              <option value="PAID">Paid</option>
+              <option value="PARTIAL">Partially Paid</option>
+              <option value="UDHAAR">Udhaar / Credit</option>
+              <option value="UNPAID">Unpaid</option>
+            </select>
           </div>
         </div>
+        {businessDayStartHour > 0 && (
+          <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Shift day starts {formatBusinessHourLabel(businessDayStartHour)}
+          </div>
+        )}
       </div>
 
       {/* Invoices Data Table */}
@@ -1221,7 +1224,7 @@ export const SaleInvoicesPage: React.FC = () => {
                           style={{
                             marginTop: '4px',
                             display: 'inline-block',
-                            padding: '2px 8px',
+                            padding: '4px 10px',
                             borderRadius: '999px',
                             background: 'rgba(245, 158, 11, 0.15)',
                             border: '1px solid #f59e0b',
@@ -1688,7 +1691,7 @@ export const SaleInvoicesPage: React.FC = () => {
                       </div>
                       <select
                         className="input-field"
-                        style={{ width: '120px', height: '32px', padding: '0 8px' }}
+                        style={{ width: '120px', minHeight: '36px', padding: '0 8px' }}
                         value={editPaymentMethod}
                         onChange={(e) => setEditPaymentMethod(e.target.value)}
                         aria-label="Remaining payment method"

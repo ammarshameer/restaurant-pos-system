@@ -30,6 +30,7 @@ import {
   type PermitEvaluation,
 } from '../lib/offline/permit';
 import { flushOfflineOutbox } from '../lib/offline/sync';
+import { OfflineStorageError } from '../lib/offline/db';
 
 export type OrderType = 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY';
 
@@ -158,16 +159,25 @@ export const PosPage: React.FC = () => {
     if (!restaurantId) throw new Error('Tenant restaurant ID not available. Please log in.');
     const clientRef: string = newOrder.clientId || newOrder.id;
     const tempNumber = makeTempInvoiceNumber(clientRef);
-    await queueInvoice({
-      clientRef,
-      restaurantId,
-      payload: { ...newOrder, clientRef },
-      payment: payment ? { ...payment, method: 'CASH' } : null,
-      createdAt: newOrder.createdAt || new Date().toISOString(),
-      tempNumber,
-      status: 'PENDING',
-      attempts: 0,
-    });
+    try {
+      await queueInvoice({
+        clientRef,
+        restaurantId,
+        payload: { ...newOrder, clientRef },
+        payment: payment ? { ...payment, method: 'CASH' } : null,
+        createdAt: newOrder.createdAt || new Date().toISOString(),
+        tempNumber,
+        status: 'PENDING',
+        attempts: 0,
+      });
+    } catch (err: any) {
+      if (err instanceof OfflineStorageError) {
+        setNotification(`⚠️ ${err.message}`);
+        setTimeout(() => setNotification(null), 7000);
+        return;
+      }
+      throw err;
+    }
     dispatch(addOrder({ ...newOrder, orderNumber: tempNumber }));
     dispatch(setCurrentOrder({ ...newOrder, orderNumber: tempNumber }));
     setNotification(successMessage);
@@ -1669,7 +1679,7 @@ export const PosPage: React.FC = () => {
             </span>
           </div>
           {cart.length > 0 && (
-            <button className="btn btn-danger btn-sm" onClick={() => setCart([])} style={{ padding: '2px 8px', fontSize: '11px' }}>
+            <button className="btn btn-danger btn-sm" onClick={() => setCart([])} style={{ padding: '6px 10px', fontSize: '11px', minHeight: '30px' }}>
               Clear
             </button>
           )}
@@ -1730,7 +1740,7 @@ export const PosPage: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <button
                       className="btn btn-secondary btn-sm"
-                      style={{ padding: '2px 6px', height: '22px', fontSize: '12px' }}
+                      style={{ padding: '4px 8px', minHeight: '28px', fontSize: '12px' }}
                       onClick={() => updateQuantity(item.id, -1)}
                     >
                       -
@@ -1740,7 +1750,7 @@ export const PosPage: React.FC = () => {
                     </span>
                     <button
                       className="btn btn-secondary btn-sm"
-                      style={{ padding: '2px 6px', height: '22px', fontSize: '12px' }}
+                      style={{ padding: '4px 8px', minHeight: '28px', fontSize: '12px' }}
                       onClick={() => updateQuantity(item.id, 1)}
                     >
                       +
@@ -1826,7 +1836,7 @@ export const PosPage: React.FC = () => {
                         key={p}
                         type="button"
                         className={`btn btn-sm ${taxRate === p ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
+                        style={{ padding: '4px 8px', fontSize: '10px', fontWeight: 700, minHeight: '26px' }}
                         onClick={() => setTaxRate(p)}
                       >
                         {p}%
@@ -1874,7 +1884,7 @@ export const PosPage: React.FC = () => {
                         key={amt}
                         type="button"
                         className={`btn btn-sm ${serviceChargeAmount === amt ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
+                        style={{ padding: '4px 8px', fontSize: '10px', fontWeight: 700, minHeight: '26px' }}
                         onClick={() => setServiceChargeAmount(amt)}
                       >
                         {amt === 0 ? '0' : `${amt}`}
@@ -1926,7 +1936,7 @@ export const PosPage: React.FC = () => {
                         key={amt}
                         type="button"
                         className={`btn btn-sm ${deliveryChargeAmount === amt ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
+                        style={{ padding: '4px 8px', fontSize: '10px', fontWeight: 700, minHeight: '26px' }}
                         onClick={() => setDeliveryChargeAmount(amt)}
                       >
                         {amt === 0 ? 'Free' : `${amt}`}
@@ -1983,7 +1993,7 @@ export const PosPage: React.FC = () => {
                         key={p}
                         type="button"
                         className={`btn btn-sm ${discountPercent === p ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
+                        style={{ padding: '4px 8px', fontSize: '10px', fontWeight: 700, minHeight: '26px' }}
                         onClick={() => setDiscountPercent(p)}
                       >
                         {p}%

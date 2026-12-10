@@ -5,10 +5,14 @@ import { getCurrentRestaurantId } from '../session';
 import {
   countOutbox,
   listOutbox,
+  migrateLocalOutboxToAgent,
   recoverStaleSyncingEntries,
   removeOutbox,
+  requestBackgroundSync,
+  requestPersistentStorage,
   updateOutbox,
 } from './db';
+import { isAgentAvailable, agentSyncNow } from './agentOutbox';
 import { refreshMenuCache } from './menuCache';
 import { refreshCustomersCache } from './customersCache';
 import { refreshOfflinePermit } from './permit';
@@ -34,6 +38,7 @@ let started = false;
 export interface FlushResult {
   synced: number;
   remaining: number;
+  failed?: string;
 }
 
 export async function flushOfflineOutbox(): Promise<FlushResult> {
@@ -42,13 +47,79 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
   if (flushing) return { synced: 0, remaining: await countOutbox(restaurantId) };
   if (!isOnline()) return { synced: 0, remaining: await countOutbox(restaurantId) };
 
+  // If the local Go agent is available, let it sync its disk-backed outbox.
+  // The agent can also sync in the background when this tab is closed.
+  // IMPORTANT: also migrate/flush any browser-stored (IndexedDB) entries to
+  // avoid split-brain where sales saved while agent was down become invisible.
+  let agentAvailable = false;
+  try { agentAvailable = await isAgentAvailable(); } catch { agentAvailable = false; }
+  if (agentAvailable) {
+    // Refresh permit from the frontend too so revocation takes effect on
+    // online check-in even when the agent owns the outbox sync.
+    try {
+      const permit = await refreshOfflinePermit(restaurantId);
+      if (!permit.offlineEnabled && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('offline-permit-revoked', { detail: { restaurantId } }));
+      }
+    } catch {
+      // best-effort
+    }
+    const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('auth_token') || localStorage.getItem('pos_token'))) || undefined;
+    const envUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
+    const backendUrl = envUrl
+      ? (envUrl.startsWith('http') ? envUrl : `${window.location.origin}${envUrl.startsWith('/') ? '' : '/'}${envUrl}`)
+      : `${window.location.origin}/api`;
+    try {
+      // Migrate browser-stored entries into the agent only when we can give the
+      // agent a usable sync config/token; otherwise keep local entries so the
+      // browser-side fallback can still sync them.
+      if (token) {
+        try { await migrateLocalOutboxToAgent(restaurantId); } catch {}
+      }
+      const res = await agentSyncNow({ backendUrl, restaurantId, syncToken: token || undefined });
+      const remaining = res.remaining ?? (await countOutbox(restaurantId).catch(() => 0));
+      // If agent couldn't sync (not configured / auth expired) but we still
+      // have local entries, fall through to browser-side sync below.
+      if (!res.failed) {
+        // Agent synced fine; try to migrate any remaining local leftovers now.
+        try { await migrateLocalOutboxToAgent(restaurantId); } catch {}
+        if (typeof window !== 'undefined' && (res.synced || 0) > 0) {
+          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining: await countOutbox(restaurantId).catch(() => remaining) } }));
+        }
+        return { synced: res.synced || 0, remaining: await countOutbox(restaurantId).catch(() => remaining), failed: res.failed };
+      }
+      // Agent failed. If we didn't migrate local (no token), let browser sync local entries.
+      if (!token) {
+        // fall through to browser-side sync for local entries
+      } else {
+        // We migrated local into agent; agent owns them now (durable). Report failure.
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('offline-outbox-sync-error', { detail: { failed: res.failed, remaining } }));
+          if ((res.synced || 0) > 0) window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining } }));
+        }
+        return { synced: res.synced || 0, remaining, failed: res.failed };
+      }
+    } catch {
+      // fall through to browser-side sync
+    }
+  }
+
   flushing = true;
   let synced = 0;
+  let failed: string | undefined;
   try {
     // Check in first: this refreshes the 24h permit and proves the session
-    // is still valid before replaying sales against it.
+    // is still valid before replaying sales against it. We keep the result so
+    // we can surface a revoked/disabled permit, but we still replay already-
+    // queued sales (they are real sales taken on this device) — the API/auth
+    // layer remains the source of truth.
+    let permitDisabled = false;
     try {
-      await refreshOfflinePermit(restaurantId);
+      const permit = await refreshOfflinePermit(restaurantId);
+      permitDisabled = !permit.offlineEnabled;
+      if (permitDisabled && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('offline-permit-revoked', { detail: { restaurantId } }));
+      }
     } catch {
       // A failed check-in must not block sync attempts entirely; the order
       // calls below will fail on their own if the session is really gone.
@@ -88,13 +159,29 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
         await removeOutbox(entry.clientRef);
         synced += 1;
       } catch (error: any) {
+        const status = error?.response?.status;
+        const message = error?.response?.data?.error || error?.message || 'Sync failed';
+        // Auth failures mean re-login is required; keep the entry queued and
+        // stop (don't spin). Transient/server errors stop to preserve FIFO.
+        // Non-retryable 4xx (validation/conflict) would block the queue forever,
+        // so mark them and continue to the next entry; the user can edit/delete
+        // the failed invoice from Sale Invoices.
+        const authBlocked = status === 401 || status === 403;
+        const nonRetryable =
+          typeof status === 'number' && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
         await updateOutbox(entry.clientRef, {
           status: 'PENDING',
           syncingSince: undefined,
           attempts: entry.attempts + 1,
-          lastError: error?.response?.data?.error || error?.message || 'Sync failed',
+          lastError: authBlocked
+            ? `Sign in required to sync: ${message}`
+            : nonRetryable
+            ? `Needs review (will not retry automatically): ${message}`
+            : message,
         });
-        break;
+        failed = message;
+        if (!nonRetryable) break;
+        // non-retryable: continue to next queued invoice
       }
     }
 
@@ -112,10 +199,17 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
     }
 
     const remaining = await countOutbox(restaurantId);
-    if (synced > 0 && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced, remaining } }));
+    if (typeof window !== 'undefined') {
+      if (synced > 0) {
+        window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced, remaining } }));
+      }
+      if (failed) {
+        window.dispatchEvent(
+          new CustomEvent('offline-outbox-sync-error', { detail: { failed, remaining, permitDisabled } })
+        );
+      }
     }
-    return { synced, remaining };
+    return { synced, remaining, failed };
   } finally {
     flushing = false;
   }
@@ -126,9 +220,24 @@ export function startOfflineSync(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
 
+  // Ask the browser to keep offline data durable (reduces eviction risk).
+  void requestPersistentStorage();
+  // Register a Background Sync (where supported) so a closed tab can be woken.
+  void requestBackgroundSync();
+
   window.addEventListener('online', () => {
     void flushOfflineOutbox();
   });
+
+  // If the service worker Background Sync wakes us (or any SW message asks),
+  // flush the outbox. This is best-effort and only supported on some browsers.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event?.data?.type === 'OFFLINE_OUTBOX_SYNC') {
+        void flushOfflineOutbox();
+      }
+    });
+  }
 
   window.setInterval(() => {
     const restaurantId = getCurrentRestaurantId();
