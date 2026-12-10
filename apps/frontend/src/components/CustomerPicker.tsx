@@ -6,6 +6,8 @@ import { formatPKR } from '../utils/format';
 import { getCurrentRestaurantId } from '../lib/session';
 import { getCachedCustomersPage } from '../lib/offline/customersCache';
 
+// testing
+
 export interface CustomerPickerValue {
   name: string;
   phone: string;
