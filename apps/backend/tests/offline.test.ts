@@ -9,6 +9,7 @@ import {
 } from '../src/services/offline.service';
 import { FEATURES } from '../src/permissions';
 import { MODULE_PRESETS } from '../src/services/feature.service';
+import { checkDiscountPermission } from '../src/routes/order.routes';
 
 const SECRET = 'offline-test-secret-with-at-least-32-characters';
 // Keep the fixture relative to the real clock: the permit is signed with a
@@ -62,5 +63,65 @@ test('offline permit is refused when the feature is disabled', async () => {
     issuedAt: null,
     expiresAt: NOW.toISOString(),
     serverTime: NOW.toISOString(),
+  });
+});
+
+test('checkDiscountPermission allows POST with zero discount fields for staff without orders.discount', () => {
+  let nextCalled = false;
+  let statusCode = 200;
+  const req: any = {
+    method: 'POST',
+    user: { role: 'CASHIER', isOwnerRole: false, permissions: ['orders.create'] },
+    body: { discountPercent: 0, discountAmount: 0 },
+  };
+  const res: any = {
+    status(code: number) {
+      statusCode = code;
+      return this;
+    },
+    json() {
+      return this;
+    },
+  };
+
+  checkDiscountPermission(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.equal(statusCode, 200);
+});
+
+test('checkDiscountPermission blocks POST with positive discount and PATCH with zero discount for staff without orders.discount', () => {
+  const run = (method: string, body: Record<string, any>) => {
+    let nextCalled = false;
+    let statusCode = 200;
+    const req: any = {
+      method,
+      user: { role: 'CASHIER', isOwnerRole: false, permissions: ['orders.create', 'orders.update'] },
+      body,
+    };
+    const res: any = {
+      status(code: number) {
+        statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    };
+    checkDiscountPermission(req, res, () => {
+      nextCalled = true;
+    });
+    return { nextCalled, statusCode };
+  };
+
+  assert.deepEqual(run('POST', { discountPercent: 10, discountAmount: 100 }), {
+    nextCalled: false,
+    statusCode: 403,
+  });
+  assert.deepEqual(run('PATCH', { discountPercent: 0, discountAmount: 0 }), {
+    nextCalled: false,
+    statusCode: 403,
   });
 });

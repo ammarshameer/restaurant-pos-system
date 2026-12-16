@@ -276,18 +276,23 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 	synced := 0
 	var failed string
 	for _, entry := range entries {
+		if entry.Status == "FAILED" {
+			continue
+		}
 		_, _ = s.update(entry.ClientRef, map[string]any{"status": "SYNCING", "syncingSince": time.Now().UTC().Format(time.RFC3339)})
 		// create order
 		orderID, statusCode, err := postJSON(effective, "/api/orders", entry.Payload)
 		if err != nil {
 			failed = err.Error()
 			msg := failed
+			nextStatus := "PENDING"
 			if isAuthSyncStatus(statusCode) {
 				msg = "Sign in required to sync: " + failed
 			} else if isNonRetryableSyncStatus(statusCode) {
 				msg = "Needs review (will not retry automatically): " + failed
+				nextStatus = "FAILED"
 			}
-			_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
+			_, _ = s.update(entry.ClientRef, map[string]any{"status": nextStatus, "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
 			if isNonRetryableSyncStatus(statusCode) {
 				continue
 			}
@@ -314,12 +319,14 @@ func (s *offlineStore) syncOnce(cfg config, override syncConfig) (syncResult, er
 			if _, statusCode, err := postJSON(effective, "/api/payments", pb); err != nil {
 				failed = err.Error()
 				msg := failed
+				nextStatus := "PENDING"
 				if isAuthSyncStatus(statusCode) {
 					msg = "Sign in required to sync: " + failed
 				} else if isNonRetryableSyncStatus(statusCode) {
 					msg = "Needs review (will not retry automatically): " + failed
+					nextStatus = "FAILED"
 				}
-				_, _ = s.update(entry.ClientRef, map[string]any{"status": "PENDING", "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
+				_, _ = s.update(entry.ClientRef, map[string]any{"status": nextStatus, "syncingSince": "", "attempts": entry.Attempts + 1, "lastError": msg})
 				if isNonRetryableSyncStatus(statusCode) {
 					continue
 				}

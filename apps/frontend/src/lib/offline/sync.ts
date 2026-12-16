@@ -1,9 +1,10 @@
 import { orderApi } from '../../api/order.api';
 import { paymentApi } from '../../api/payment.api';
 import { isOnline } from '../connectivity';
-import { getCurrentRestaurantId } from '../session';
+import { getAccessToken, getCurrentRestaurantId } from '../session';
 import {
   countOutbox,
+  getOutboxStats,
   listOutbox,
   migrateLocalOutboxToAgent,
   recoverStaleSyncingEntries,
@@ -64,7 +65,7 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
     } catch {
       // best-effort
     }
-    const token = (typeof localStorage !== 'undefined' && (localStorage.getItem('auth_token') || localStorage.getItem('pos_token'))) || undefined;
+    const token = getAccessToken() || undefined;
     const envUrl = ((import.meta as any).env?.VITE_API_URL || '').trim();
     const backendUrl = envUrl
       ? (envUrl.startsWith('http') ? envUrl : `${window.location.origin}${envUrl.startsWith('/') ? '' : '/'}${envUrl}`)
@@ -83,10 +84,15 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
       if (!res.failed) {
         // Agent synced fine; try to migrate any remaining local leftovers now.
         try { await migrateLocalOutboxToAgent(restaurantId); } catch {}
-        if (typeof window !== 'undefined' && (res.synced || 0) > 0) {
-          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining: await countOutbox(restaurantId).catch(() => remaining) } }));
+        if ((res.synced || 0) > 0 || remaining === 0) {
+          try { await refreshMenuCache(restaurantId); } catch {}
+          try { await refreshCustomersCache(restaurantId); } catch {}
         }
-        return { synced: res.synced || 0, remaining: await countOutbox(restaurantId).catch(() => remaining), failed: res.failed };
+        const finalRemaining = await countOutbox(restaurantId).catch(() => remaining);
+        if (typeof window !== 'undefined' && (res.synced || 0) > 0) {
+          window.dispatchEvent(new CustomEvent('offline-outbox-synced', { detail: { synced: res.synced, remaining: finalRemaining } }));
+        }
+        return { synced: res.synced || 0, remaining: finalRemaining, failed: res.failed };
       }
       // Agent failed. If we didn't migrate local (no token), let browser sync local entries.
       if (!token) {
@@ -137,6 +143,7 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
       return { synced: 0, remaining: await countOutbox(restaurantId).catch(() => 0) };
     }
     for (const entry of pending) {
+      if (entry.status === 'FAILED') continue;
       // Stamp the flip: if this page dies while the replay below is in
       // flight, the catch block never restores PENDING — the stamp is how
       // a later session (or the Sale Invoices edit guard) tells this
@@ -164,13 +171,13 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
         // Auth failures mean re-login is required; keep the entry queued and
         // stop (don't spin). Transient/server errors stop to preserve FIFO.
         // Non-retryable 4xx (validation/conflict) would block the queue forever,
-        // so mark them and continue to the next entry; the user can edit/delete
-        // the failed invoice from Sale Invoices.
+        // so mark them FAILED so future ticks skip them until the user edits
+        // or deletes the invoice from Sale Invoices.
         const authBlocked = status === 401 || status === 403;
         const nonRetryable =
           typeof status === 'number' && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
         await updateOutbox(entry.clientRef, {
-          status: 'PENDING',
+          status: nonRetryable ? 'FAILED' : 'PENDING',
           syncingSince: undefined,
           attempts: entry.attempts + 1,
           lastError: authBlocked
@@ -242,8 +249,8 @@ export function startOfflineSync(): void {
   window.setInterval(() => {
     const restaurantId = getCurrentRestaurantId();
     if (!restaurantId || !isOnline()) return;
-    void countOutbox(restaurantId).then((count) => {
-      if (count > 0) void flushOfflineOutbox();
+    void getOutboxStats(restaurantId).then((stats) => {
+      if (stats.pending > 0) void flushOfflineOutbox();
     });
   }, 60 * 1000);
 

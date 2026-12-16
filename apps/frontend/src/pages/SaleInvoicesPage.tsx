@@ -694,8 +694,12 @@ export const SaleInvoicesPage: React.FC = () => {
       deliveryCharge: updated.deliveryCharge,
       tax: updated.tax,
       taxRate: updated.taxRate,
-      discountPercent: updated.discountPercent,
-      discountAmount: updated.discountAmount,
+      ...(Number(updated.discountPercent) > 0
+        ? { discountPercent: Number(updated.discountPercent) }
+        : { discountPercent: undefined }),
+      ...(Number(updated.discountAmount) > 0
+        ? { discountAmount: Number(updated.discountAmount) }
+        : { discountAmount: undefined }),
       total: updated.total,
       updatedAt: new Date().toISOString(),
     };
@@ -720,7 +724,7 @@ export const SaleInvoicesPage: React.FC = () => {
       payload.status = updated.status;
     }
 
-    await updateOutbox(clientRef, { payload, payment });
+    await updateOutbox(clientRef, { payload, payment, status: 'PENDING', lastError: undefined });
 
     const saved: InvoiceRow = {
       ...updated,

@@ -126,14 +126,22 @@ router.get('/:id', requirePermission('orders.view'), async (req: AuthRequest, re
 });
 
 // Middleware to check discount permission if discount is being modified
-function checkDiscountPermission(req: AuthRequest, res: Response, next: NextFunction) {
+export function checkDiscountPermission(req: AuthRequest, res: Response, next: NextFunction) {
   const isOwner = req.user?.isOwnerRole || req.user?.role === 'OWNER';
   if (isOwner) return next();
 
-  const hasDiscountFields =
-    req.body.discount !== undefined ||
-    req.body.discountPercent !== undefined ||
-    req.body.discountAmount !== undefined;
+  // On order creation (POST), zero discount fields (e.g. from offline outbox
+  // replays) do not apply a discount and must not block staff without
+  // orders.discount. On updates (PATCH), any discount field could modify or
+  // clear an existing discount, so keep checking presence strictly.
+  const isCreate = req.method === 'POST';
+  const hasDiscountFields = isCreate
+    ? Number(req.body.discount || 0) > 0 ||
+      Number(req.body.discountPercent || 0) > 0 ||
+      Number(req.body.discountAmount || 0) > 0
+    : req.body.discount !== undefined ||
+      req.body.discountPercent !== undefined ||
+      req.body.discountAmount !== undefined;
 
   if (hasDiscountFields) {
     if (!req.user?.permissions?.includes('orders.discount')) {

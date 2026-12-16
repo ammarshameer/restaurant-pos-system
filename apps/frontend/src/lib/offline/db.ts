@@ -52,7 +52,7 @@ export interface OutboxInvoice {
   createdAt: string;
   /** Visibly temporary invoice number, e.g. OFF-9F3K2Q. */
   tempNumber: string;
-  status: 'PENDING' | 'SYNCING';
+  status: 'PENDING' | 'SYNCING' | 'FAILED';
   /** When the current SYNCING flip happened (ISO). Stamped by the sync
    *  engine on every flip; used to tell a live replay apart from an
    *  orphaned SYNCING left behind by a page that died mid-flush. Entries
@@ -491,8 +491,11 @@ export async function getOutboxStats(restaurantId?: string): Promise<OutboxStats
   let failed = 0;
   for (const row of rows) {
     if (row.status === 'SYNCING') syncing += 1;
-    else pending += 1;
-    if (row.status !== 'SYNCING' && (row.attempts || 0) > 0) failed += 1;
+    else if (row.status === 'FAILED') failed += 1;
+    else {
+      pending += 1;
+      if ((row.attempts || 0) > 0) failed += 1;
+    }
   }
   return { total: rows.length, pending, syncing, failed };
 }
