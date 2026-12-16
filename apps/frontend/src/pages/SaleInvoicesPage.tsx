@@ -18,6 +18,7 @@ import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyn
 import { flushOfflineOutbox } from '../lib/offline/sync';
 import { useOnlineStatus } from '../lib/connectivity';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
+import { Input, Select } from '../components/ui';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
@@ -1101,9 +1102,10 @@ export const SaleInvoicesPage: React.FC = () => {
         <div className="filters-bar" style={{ alignItems: 'flex-end' }}>
           <div className="form-group" style={{ flex: '1 1 280px', minWidth: '220px', marginBottom: 0 }}>
             <label className="form-label">Search</label>
-            <input
+            <Input
               type="text"
-              className="form-input"
+              size="md"
+              prefix="🔍"
               placeholder="Search by invoice #, customer, phone, or item..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -1112,8 +1114,8 @@ export const SaleInvoicesPage: React.FC = () => {
 
           <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
             <label className="form-label">Date</label>
-            <select
-              className="form-select"
+            <Select
+              size="md"
               value={dateRange}
               onChange={(e) => setDateRange(e.target.value as InvoiceDateRange)}
             >
@@ -1123,15 +1125,15 @@ export const SaleInvoicesPage: React.FC = () => {
               <option value="week">Last 7 Days</option>
               <option value="month">This Month</option>
               <option value="custom">Custom Date</option>
-            </select>
+            </Select>
           </div>
 
           {dateRange === 'custom' && (
             <div className="form-group" style={{ flex: '0 1 180px', minWidth: '160px', marginBottom: 0 }}>
               <label className="form-label">Pick Date</label>
-              <input
+              <Input
                 type="date"
-                className="form-input"
+                size="md"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
               />
@@ -1140,8 +1142,8 @@ export const SaleInvoicesPage: React.FC = () => {
 
           <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
             <label className="form-label">Order Type</label>
-            <select
-              className="form-select"
+            <Select
+              size="md"
               value={selectedOrderType}
               onChange={(e) => setSelectedOrderType(e.target.value as 'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY')}
             >
@@ -1149,13 +1151,13 @@ export const SaleInvoicesPage: React.FC = () => {
               <option value="DINE_IN">Dine In</option>
               <option value="TAKE_AWAY">Take Away</option>
               <option value="DELIVERY">Delivery</option>
-            </select>
+            </Select>
           </div>
 
           <div className="form-group" style={{ flex: '0 1 200px', minWidth: '180px', marginBottom: 0 }}>
             <label className="form-label">Payment Status</label>
-            <select
-              className="form-select"
+            <Select
+              size="md"
               value={selectedPaymentStatus}
               onChange={(e) => setSelectedPaymentStatus(e.target.value as 'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID')}
             >
@@ -1164,7 +1166,7 @@ export const SaleInvoicesPage: React.FC = () => {
               <option value="PARTIAL">Partially Paid</option>
               <option value="UDHAAR">Udhaar / Credit</option>
               <option value="UNPAID">Unpaid</option>
-            </select>
+            </Select>
           </div>
         </div>
         {businessDayStartHour > 0 && (
