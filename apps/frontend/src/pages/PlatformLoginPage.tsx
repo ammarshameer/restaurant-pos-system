@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { platformApi } from '../api/platform.api';
 import { getPlatformAccessToken, storePlatformSession } from '../lib/session';
 import PlatformThemeToggle from '../components/PlatformThemeToggle';
+import { Button, Input } from '../components/ui';
 
 export const PlatformLoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -98,11 +99,11 @@ export const PlatformLoginPage: React.FC = () => {
         <form onSubmit={handleSubmit}>
           <div className="form-group" style={{ marginBottom: '16px' }}>
             <label className="form-label" style={{ color: '#cbd5e1' }}>Admin / Support Email</label>
-            <input
+            <Input
               type="email"
               name="email"
               autoComplete="username"
-              className="form-input"
+              size="md"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -113,11 +114,11 @@ export const PlatformLoginPage: React.FC = () => {
 
           <div className="form-group" style={{ marginBottom: '24px' }}>
             <label className="form-label" style={{ color: '#cbd5e1' }}>Password</label>
-            <input
+            <Input
               type="password"
               name="password"
               autoComplete="current-password"
-              className="form-input"
+              size="md"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -126,14 +127,16 @@ export const PlatformLoginPage: React.FC = () => {
             />
           </div>
 
-          <button
+          <Button
             type="submit"
-            className="btn btn-primary btn-lg"
-            style={{ width: '100%', background: '#2563eb', borderColor: '#2563eb' }}
-            disabled={loading}
+            variant="primary"
+            size="lg"
+            fullWidth
+            loading={loading}
+            style={{ background: '#2563eb', borderColor: '#2563eb', color: '#ffffff' }}
           >
             {loading ? 'Authenticating...' : 'Sign In to Platform'}
-          </button>
+          </Button>
         </form>
       </div>
     </div>

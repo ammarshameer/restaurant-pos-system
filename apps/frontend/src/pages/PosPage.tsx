@@ -30,6 +30,8 @@ import {
   type PermitEvaluation,
 } from '../lib/offline/permit';
 import { flushOfflineOutbox } from '../lib/offline/sync';
+import { OfflineStorageError } from '../lib/offline/db';
+import { Button, Input } from '../components/ui';
 
 export type OrderType = 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY';
 
@@ -158,16 +160,25 @@ export const PosPage: React.FC = () => {
     if (!restaurantId) throw new Error('Tenant restaurant ID not available. Please log in.');
     const clientRef: string = newOrder.clientId || newOrder.id;
     const tempNumber = makeTempInvoiceNumber(clientRef);
-    await queueInvoice({
-      clientRef,
-      restaurantId,
-      payload: { ...newOrder, clientRef },
-      payment: payment ? { ...payment, method: 'CASH' } : null,
-      createdAt: newOrder.createdAt || new Date().toISOString(),
-      tempNumber,
-      status: 'PENDING',
-      attempts: 0,
-    });
+    try {
+      await queueInvoice({
+        clientRef,
+        restaurantId,
+        payload: { ...newOrder, clientRef },
+        payment: payment ? { ...payment, method: 'CASH' } : null,
+        createdAt: newOrder.createdAt || new Date().toISOString(),
+        tempNumber,
+        status: 'PENDING',
+        attempts: 0,
+      });
+    } catch (err: any) {
+      if (err instanceof OfflineStorageError) {
+        setNotification(`⚠️ ${err.message}`);
+        setTimeout(() => setNotification(null), 7000);
+        return;
+      }
+      throw err;
+    }
     dispatch(addOrder({ ...newOrder, orderNumber: tempNumber }));
     dispatch(setCurrentOrder({ ...newOrder, orderNumber: tempNumber }));
     setNotification(successMessage);
@@ -1274,13 +1285,12 @@ export const PosPage: React.FC = () => {
                 namePlaceholder="Customer Name (Optional)..."
                 phonePlaceholder="Mobile Number (Optional)..."
               />
-              <input
+              <Input
                 type="text"
-                className="form-input"
+                size="md"
                 placeholder="Optional: Seat, Table #, or Guest Tag (e.g. Patio 2, Seat 4)..."
                 value={dineInTag}
                 onChange={(e) => setDineInTag(e.target.value)}
-                style={{ fontSize: '13px', padding: '8px 12px' }}
               />
             </div>
           )}
@@ -1309,13 +1319,12 @@ export const PosPage: React.FC = () => {
                 phonePlaceholder="Contact Phone *"
                 required
               />
-              <input
+              <Input
                 type="text"
-                className="form-input"
+                size="md"
                 placeholder="🛵 Delivery Drop-off Address / Landmark..."
                 value={deliveryAddress}
                 onChange={(e) => setDeliveryAddress(e.target.value)}
-                style={{ fontSize: '13px', padding: '8px 12px' }}
               />
             </div>
           )}
@@ -1324,13 +1333,14 @@ export const PosPage: React.FC = () => {
         {/* Search & Category Pills */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <div style={{ display: 'flex', gap: '12px' }}>
-            <input
+            <Input
               type="text"
-              className="form-input"
-              placeholder="🔍 Search PKR menu items..."
+              size="md"
+              prefix="🔍"
+              placeholder="Search PKR menu items..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ flex: 1 }}
+              wrapperStyle={{ flex: 1 }}
             />
           </div>
 
@@ -1444,16 +1454,17 @@ export const PosPage: React.FC = () => {
                       <span
                         style={{
                           position: 'absolute',
-                          top: '6px',
+                          bottom: '6px',
                           left: '6px',
                           background: 'linear-gradient(135deg, var(--primary), var(--accent))',
-                          color: '#fff',
+                          color: 'var(--on-primary)',
                           fontWeight: 800,
                           fontSize: '10px',
-                          padding: '2px 6px',
+                          padding: '2px 7px',
                           borderRadius: 'var(--radius-sm)',
                           textTransform: 'uppercase',
                           letterSpacing: '0.04em',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
                         }}
                       >
                         🎁 COMBO DEAL
@@ -1669,7 +1680,7 @@ export const PosPage: React.FC = () => {
             </span>
           </div>
           {cart.length > 0 && (
-            <button className="btn btn-danger btn-sm" onClick={() => setCart([])} style={{ padding: '2px 8px', fontSize: '11px' }}>
+            <button className="btn btn-danger btn-sm" onClick={() => setCart([])} style={{ padding: '6px 10px', fontSize: '11px', minHeight: '30px' }}>
               Clear
             </button>
           )}
@@ -1730,7 +1741,7 @@ export const PosPage: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <button
                       className="btn btn-secondary btn-sm"
-                      style={{ padding: '2px 6px', height: '22px', fontSize: '12px' }}
+                      style={{ padding: '4px 8px', minHeight: '28px', fontSize: '12px' }}
                       onClick={() => updateQuantity(item.id, -1)}
                     >
                       -
@@ -1740,7 +1751,7 @@ export const PosPage: React.FC = () => {
                     </span>
                     <button
                       className="btn btn-secondary btn-sm"
-                      style={{ padding: '2px 6px', height: '22px', fontSize: '12px' }}
+                      style={{ padding: '4px 8px', minHeight: '28px', fontSize: '12px' }}
                       onClick={() => updateQuantity(item.id, 1)}
                     >
                       +
@@ -1774,113 +1785,72 @@ export const PosPage: React.FC = () => {
         <div className="pos-cart-footer">
           {/* Order Notes */}
           <div style={{ padding: '8px 14px', borderBottom: '1px solid var(--border-color)' }}>
-            <input
+            <Input
               type="text"
-              className="form-input"
+              size="sm"
               placeholder="Special kitchen instructions for order..."
               value={orderNotes}
               onChange={(e) => setOrderNotes(e.target.value)}
-              style={{ fontSize: '12px', padding: '6px 10px' }}
             />
           </div>
 
           {/* DINE IN CONTROLS: Tax Percentage (initially 0) + Service Charges (flat PKR number input) */}
           {orderType === 'DINE_IN' && (
-            <div className="charge-control-card" style={{ padding: '8px 14px', gap: '6px' }}>
+            <div className="charge-control-card" style={{ padding: '10px 14px', gap: '8px' }}>
               {/* Tax (%) Input Field */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  🏛️ Tax:
-                </span>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', width: '70px' }}>
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
-                      className="form-input"
-                      style={{ padding: '4px 20px 4px 6px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}
-                      placeholder="0"
-                      value={taxRate === 0 ? '' : taxRate}
-                      onChange={(e) => setTaxRate(Math.max(0, parseFloat(e.target.value) || 0))}
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        right: '6px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        fontWeight: 700,
-                        fontSize: '11px',
-                        color: 'var(--text-muted)',
-                        pointerEvents: 'none',
-                      }}
+              <div className="pos-charge-row">
+                <span className="pos-charge-label">🏛️ Tax:</span>
+                <Input
+                  type="number"
+                  size="xs"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  suffix="%"
+                  placeholder="0"
+                  style={{ fontWeight: 700, textAlign: 'right' }}
+                  value={taxRate === 0 ? '' : taxRate}
+                  onChange={(e) => setTaxRate(Math.max(0, parseFloat(e.target.value) || 0))}
+                />
+                <div className="pos-preset-group">
+                  {[0, 5, 13, 16].map((p) => (
+                    <Button
+                      key={p}
+                      size="xs"
+                      variant={taxRate === p ? 'primary' : 'secondary'}
+                      onClick={() => setTaxRate(p)}
                     >
-                      %
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '3px' }}>
-                    {[0, 5, 13, 16].map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={`btn btn-sm ${taxRate === p ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
-                        onClick={() => setTaxRate(p)}
-                      >
-                        {p}%
-                      </button>
-                    ))}
-                  </div>
+                      {p}%
+                    </Button>
+                  ))}
                 </div>
               </div>
 
               {/* Service Charges (Flat PKR) Input Field */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  🛎️ Service:
-                </span>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', width: '85px' }}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="10"
-                      className="form-input"
-                      style={{ padding: '4px 30px 4px 6px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}
-                      placeholder="0"
-                      value={serviceChargeAmount === 0 ? '' : serviceChargeAmount}
-                      onChange={(e) => setServiceChargeAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        right: '6px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        fontWeight: 700,
-                        fontSize: '10px',
-                        color: 'var(--text-muted)',
-                        pointerEvents: 'none',
-                      }}
+              <div className="pos-charge-row">
+                <span className="pos-charge-label">🛎️ Service:</span>
+                <Input
+                  type="number"
+                  size="xs"
+                  min="0"
+                  step="10"
+                  suffix="PKR"
+                  placeholder="0"
+                  style={{ fontWeight: 700, textAlign: 'right' }}
+                  value={serviceChargeAmount === 0 ? '' : serviceChargeAmount}
+                  onChange={(e) => setServiceChargeAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                />
+                <div className="pos-preset-group">
+                  {[0, 100, 200, 300].map((amt) => (
+                    <Button
+                      key={amt}
+                      size="xs"
+                      variant={serviceChargeAmount === amt ? 'primary' : 'secondary'}
+                      onClick={() => setServiceChargeAmount(amt)}
                     >
-                      PKR
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '3px' }}>
-                    {[0, 100, 200, 300].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        className={`btn btn-sm ${serviceChargeAmount === amt ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
-                        onClick={() => setServiceChargeAmount(amt)}
-                      >
-                        {amt === 0 ? '0' : `${amt}`}
-                      </button>
-                    ))}
-                  </div>
+                      {amt === 0 ? '0' : `${amt}`}
+                    </Button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -1888,51 +1858,31 @@ export const PosPage: React.FC = () => {
 
           {/* DELIVERY CONTROLS: Delivery Charges (Flat PKR number input) */}
           {orderType === 'DELIVERY' && (
-            <div className="charge-control-card" style={{ padding: '8px 14px', gap: '6px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  🛵 Delivery:
-                </span>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', width: '85px' }}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="10"
-                      className="form-input"
-                      style={{ padding: '4px 30px 4px 6px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}
-                      placeholder="0"
-                      value={deliveryChargeAmount === 0 ? '' : deliveryChargeAmount}
-                      onChange={(e) => setDeliveryChargeAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        right: '6px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        fontWeight: 700,
-                        fontSize: '10px',
-                        color: 'var(--text-muted)',
-                        pointerEvents: 'none',
-                      }}
+            <div className="charge-control-card" style={{ padding: '10px 14px', gap: '8px' }}>
+              <div className="pos-charge-row">
+                <span className="pos-charge-label">🛵 Delivery:</span>
+                <Input
+                  type="number"
+                  size="xs"
+                  min="0"
+                  step="10"
+                  suffix="PKR"
+                  placeholder="0"
+                  style={{ fontWeight: 700, textAlign: 'right' }}
+                  value={deliveryChargeAmount === 0 ? '' : deliveryChargeAmount}
+                  onChange={(e) => setDeliveryChargeAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                />
+                <div className="pos-preset-group">
+                  {[0, 100, 150, 200].map((amt) => (
+                    <Button
+                      key={amt}
+                      size="xs"
+                      variant={deliveryChargeAmount === amt ? 'primary' : 'secondary'}
+                      onClick={() => setDeliveryChargeAmount(amt)}
                     >
-                      PKR
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '3px' }}>
-                    {[0, 100, 150, 200].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        className={`btn btn-sm ${deliveryChargeAmount === amt ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
-                        onClick={() => setDeliveryChargeAmount(amt)}
-                      >
-                        {amt === 0 ? 'Free' : `${amt}`}
-                      </button>
-                    ))}
-                  </div>
+                      {amt === 0 ? 'Free' : `${amt}`}
+                    </Button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -1940,56 +1890,36 @@ export const PosPage: React.FC = () => {
 
           {/* DISCOUNT CONTROLS: Percentage field, only for orders.discount holders */}
           {canApplyDiscount && (
-            <div className="charge-control-card" style={{ padding: '8px 14px', gap: '6px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                  🏷️ Discount:
-                </span>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', width: '70px' }}>
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      className="form-input"
-                      style={{ padding: '4px 20px 4px 6px', fontSize: '12px', fontWeight: 700, textAlign: 'right' }}
-                      placeholder="0"
-                      value={discountPercent === 0 ? '' : discountPercent}
-                      onChange={(e) =>
-                        setDiscountPercent(
-                          Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
-                        )
-                      }
-                    />
-                    <span
-                      style={{
-                        position: 'absolute',
-                        right: '6px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        fontWeight: 700,
-                        fontSize: '11px',
-                        color: 'var(--text-muted)',
-                        pointerEvents: 'none',
-                      }}
+            <div className="charge-control-card" style={{ padding: '10px 14px', gap: '8px' }}>
+              <div className="pos-charge-row">
+                <span className="pos-charge-label">🏷️ Discount:</span>
+                <Input
+                  type="number"
+                  size="xs"
+                  min="0"
+                  max="100"
+                  step="1"
+                  suffix="%"
+                  placeholder="0"
+                  style={{ fontWeight: 700, textAlign: 'right' }}
+                  value={discountPercent === 0 ? '' : discountPercent}
+                  onChange={(e) =>
+                    setDiscountPercent(
+                      Math.min(100, Math.max(0, parseFloat(e.target.value) || 0))
+                    )
+                  }
+                />
+                <div className="pos-preset-group">
+                  {[0, 5, 10, 15].map((p) => (
+                    <Button
+                      key={p}
+                      size="xs"
+                      variant={discountPercent === p ? 'primary' : 'secondary'}
+                      onClick={() => setDiscountPercent(p)}
                     >
-                      %
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '3px' }}>
-                    {[0, 5, 10, 15].map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={`btn btn-sm ${discountPercent === p ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ padding: '2px 5px', fontSize: '10px', fontWeight: 700 }}
-                        onClick={() => setDiscountPercent(p)}
-                      >
-                        {p}%
-                      </button>
-                    ))}
-                  </div>
+                      {p}%
+                    </Button>
+                  ))}
                 </div>
               </div>
               {discountAmount > 0 && (
@@ -2063,33 +1993,36 @@ export const PosPage: React.FC = () => {
           </div>
 
           {/* Order Submission Actions */}
-          <div style={{ padding: '10px 14px', display: 'flex', gap: '8px' }}>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ flex: 1, padding: '8px 6px', fontSize: '11px', fontWeight: 700 }}
+          <div style={{ padding: '10px 14px', display: 'grid', gridTemplateColumns: '1fr 1fr 1.25fr', gap: '8px' }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              style={{ padding: '0 8px', fontSize: '11.5px', fontWeight: 700 }}
               disabled={cart.length === 0 || isSubmittingOrder || !canCreateOrders}
               onClick={() => handleSubmitOrder(true)}
               title="Create order and print dual Customer & Kitchen slips"
             >
               🍳 Send & Print
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              style={{ flex: 1.1, padding: '8px 6px', fontSize: '11px', fontWeight: 700, borderColor: '#f59e0b', color: '#f59e0b' }}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              style={{ padding: '0 8px', fontSize: '11.5px', fontWeight: 700, borderColor: '#f59e0b', color: '#f59e0b' }}
               disabled={cart.length === 0 || isSubmittingOrder || !canCreateOrders}
               onClick={handleOpenCreditModal}
               title="Settle order to customer credit / Udhaar"
             >
               💳 Udhaar / Credit
-            </button>
-            <button
-              className="btn btn-primary btn-sm"
-              style={{ flex: 1.3, padding: '8px 8px', fontSize: '12px', fontWeight: 800 }}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              style={{ padding: '0 8px', fontSize: '12px', fontWeight: 800 }}
               disabled={cart.length === 0 || isSubmittingOrder || !canCreateOrders}
               onClick={handleOpenCashModal}
             >
               💵 Pay Cash ({formatPKR(total)})
-            </button>
+            </Button>
           </div>
         </div>
       </div>

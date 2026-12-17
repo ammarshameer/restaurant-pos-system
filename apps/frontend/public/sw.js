@@ -1,4 +1,4 @@
-/* POS app-shell service worker (pos-shell-v2).
+/* POS app-shell service worker (pos-shell-v3).
  *
  * Scope is deliberately narrow:
  * - cache-first for hashed static assets (JS/CSS/fonts/images under /assets),
@@ -12,8 +12,8 @@
  * over from it on update and deletes every other cache, so stale shells from
  * the retired build cannot survive.
  */
-const CACHE_NAME = 'pos-shell-v2';
-const SHELL_URLS = ['/', '/index.html'];
+const CACHE_NAME = 'pos-shell-v3';
+const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -41,6 +41,29 @@ self.addEventListener('activate', (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'offline-outbox-sync') {
+    // Wake the app shell so it can run its in-app flush (which owns the outbox).
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        if (clients.length > 0) {
+          clients.forEach((client) => {
+            try {
+              client.postMessage({ type: 'OFFLINE_OUTBOX_SYNC' });
+            } catch {
+              // ignore
+            }
+          });
+          return undefined;
+        }
+        // No open POS window: open one; App boots startOfflineSync() which flushes.
+        if (self.clients.openWindow) return self.clients.openWindow('/');
+        return undefined;
+      })
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {

@@ -18,14 +18,28 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   });
 }
 
-// Register the POS app-shell worker (public/sw.js, cache pos-shell-v2). It
+// Register the POS app-shell worker (public/sw.js, cache pos-shell-v3). It
 // only caches the static shell so the POS can boot offline; API responses are
 // never cached there — offline menu data lives in IndexedDB instead. The new
 // worker's activate step deletes every older cache, which also cleans up
 // after the retired v1 stub this replaces.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    void navigator.serviceWorker
+      .register('/sw.js')
+      .then(async (reg) => {
+        // Best-effort: ask Chromium to replay our outbox flush when connectivity
+        // returns even if the page was closed. (Not supported on all browsers.)
+        try {
+          const syncManager = (reg as any).sync;
+          if (syncManager?.register) {
+            await syncManager.register('offline-outbox-sync');
+          }
+        } catch {
+          // Background Sync is optional; in-app sync remains the primary path.
+        }
+      })
+      .catch(() => undefined);
   });
 }
 

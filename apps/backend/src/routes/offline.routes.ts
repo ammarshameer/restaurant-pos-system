@@ -14,7 +14,7 @@ const router = Router();
  * Authenticated tenant check-in endpoint. The response is intentionally the
  * only way a POS terminal learns that offline selling is currently allowed:
  * entitlement changes made by a platform SUPER_ADMIN take effect at the next
- * check-in, and the signed permit expires 24 hours after it is issued.
+ * check-in, and the signed permit expires after a short window (default 2 hours, configurable via OFFLINE_PERMIT_TTL_SECONDS) so revocation takes effect sooner.
  */
 router.get(
   '/permit',

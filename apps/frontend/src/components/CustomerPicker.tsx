@@ -5,6 +5,7 @@ import { InfiniteScrollSentinel } from './InfiniteScrollSentinel';
 import { formatPKR } from '../utils/format';
 import { getCurrentRestaurantId } from '../lib/session';
 import { getCachedCustomersPage } from '../lib/offline/customersCache';
+import { Input } from './ui';
 
 export interface CustomerPickerValue {
   name: string;
@@ -235,16 +236,14 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
     }
   };
 
-  const inputStyle: React.CSSProperties = compact
-    ? { fontSize: '12px', padding: '6px 8px' }
-    : { fontSize: '13px', padding: '8px 12px' };
+  const controlSize = compact ? 'sm' : 'md';
 
   return (
     <div ref={wrapperRef} style={{ position: 'relative', gridColumn: compact ? undefined : '1 / -1' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: compact ? '8px' : '10px' }}>
-        <input
+        <Input
           type="text"
-          className="form-input"
+          size={controlSize}
           placeholder={namePlaceholder}
           value={name}
           onFocus={() => setOpen(true)}
@@ -254,12 +253,11 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
             setOpen(true);
           }}
           onKeyDown={handleInputKeyDown}
-          style={inputStyle}
           autoComplete="off"
         />
-        <input
+        <Input
           type="tel"
-          className="form-input"
+          size={controlSize}
           placeholder={phonePlaceholder}
           value={phone}
           onFocus={() => setOpen(true)}
@@ -269,7 +267,6 @@ const CustomerPicker: React.FC<CustomerPickerProps> = ({
             setOpen(true);
           }}
           onKeyDown={handleInputKeyDown}
-          style={inputStyle}
           autoComplete="off"
         />
       </div>

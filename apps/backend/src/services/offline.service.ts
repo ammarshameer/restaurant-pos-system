@@ -2,7 +2,12 @@ import jwt from 'jsonwebtoken';
 import { JWT_SECRET } from '../config/secrets';
 import { hasFeature } from './feature.service';
 
-export const OFFLINE_PERMIT_TTL_SECONDS = 24 * 60 * 60;
+const DEFAULT_OFFLINE_PERMIT_TTL_SECONDS = 2 * 60 * 60; // 2 hours (safer revocation window)
+export const OFFLINE_PERMIT_TTL_SECONDS = (() => {
+  const raw = Number(process.env.OFFLINE_PERMIT_TTL_SECONDS || DEFAULT_OFFLINE_PERMIT_TTL_SECONDS);
+  if (!Number.isFinite(raw) || raw < 5 * 60) return DEFAULT_OFFLINE_PERMIT_TTL_SECONDS;
+  return Math.floor(raw);
+})();
 
 export interface OfflinePermitResult {
   offlineEnabled: boolean;

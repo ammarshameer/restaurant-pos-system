@@ -51,6 +51,10 @@ type fileConfig struct {
 	PrinterName    string   `json:"printerName"`
 	Token          string   `json:"token"`
 	AllowedOrigins []string `json:"allowedOrigins"`
+	BackendURL     string   `json:"backendUrl"`
+	RestaurantID   string   `json:"restaurantId"`
+	SyncToken      string   `json:"syncToken"`
+	OutboxPath     string   `json:"outboxPath"`
 }
 
 type config struct {
@@ -58,6 +62,10 @@ type config struct {
 	printerName    string
 	token          string
 	allowedOrigins map[string]bool
+	BackendURL     string
+	RestaurantID   string
+	SyncToken      string
+	OutboxPath     string
 }
 
 func loadConfig() config {
@@ -76,6 +84,10 @@ func loadConfig() config {
 		printerName:    fc.PrinterName,
 		token:          strings.TrimSpace(fc.Token),
 		allowedOrigins: map[string]bool{},
+		BackendURL:     strings.TrimRight(strings.TrimSpace(fc.BackendURL), "/"),
+		RestaurantID:   strings.TrimSpace(fc.RestaurantID),
+		SyncToken:      strings.TrimSpace(fc.SyncToken),
+		OutboxPath:     strings.TrimSpace(fc.OutboxPath),
 	}
 	for _, o := range fc.AllowedOrigins {
 		if o = strings.TrimSpace(o); o != "" {
@@ -102,8 +114,16 @@ func loadConfig() config {
 			}
 		}
 	}
+	if v := os.Getenv("POS_BACKEND_URL"); v != "" { cfg.BackendURL = strings.TrimRight(strings.TrimSpace(v), "/") }
+	if v := os.Getenv("POS_RESTAURANT_ID"); v != "" { cfg.RestaurantID = strings.TrimSpace(v) }
+	if v := os.Getenv("POS_SYNC_TOKEN"); v != "" { cfg.SyncToken = strings.TrimSpace(v) }
+	if v := os.Getenv("POS_OUTBOX_PATH"); v != "" { cfg.OutboxPath = strings.TrimSpace(v) }
 	if cfg.port == 0 {
 		cfg.port = 17778
+	}
+	if cfg.OutboxPath == "" {
+		exe, _ := os.Executable()
+		cfg.OutboxPath = filepath.Join(filepath.Dir(exe), "offline-outbox.json")
 	}
 	return cfg
 }
@@ -115,14 +135,24 @@ type agentServer struct {
 	cfg          config
 	listPrinters printerLister
 	rawPrint     rawPrintFunc
+	outbox       *offlineStore
 }
 
 func newHandler(cfg config, list printerLister, raw rawPrintFunc) http.Handler {
-	s := &agentServer{cfg: cfg, listPrinters: list, rawPrint: raw}
+	return newHandlerWithStore(cfg, list, raw, newOfflineStore(cfg.OutboxPath))
+}
+
+func newHandlerWithStore(cfg config, list printerLister, raw rawPrintFunc, store *offlineStore) http.Handler {
+	s := &agentServer{cfg: cfg, listPrinters: list, rawPrint: raw, outbox: store}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /printers", s.handlePrinters)
 	mux.HandleFunc("POST /print", s.handlePrint)
+	mux.HandleFunc("GET /offline/outbox", s.handleOutboxList)
+	mux.HandleFunc("POST /offline/outbox", s.handleOutboxUpsert)
+	mux.HandleFunc("PATCH /offline/outbox", s.handleOutboxPatch)
+	mux.HandleFunc("DELETE /offline/outbox", s.handleOutboxDelete)
+	mux.HandleFunc("POST /offline/outbox/sync", s.handleOutboxSync)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostAllowed(r) {
@@ -282,9 +312,64 @@ func (s *agentServer) handlePrint(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true, "printer": used, "bytes": len(data)})
 }
 
+func (s *agentServer) handleOutboxList(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) { s.writeJSON(w, r, http.StatusUnauthorized, map[string]any{"success": false, "error": "invalid or missing print token"}); return }
+	restaurantID := r.URL.Query().Get("restaurantId")
+	items, err := s.outbox.list(restaurantID)
+	if err != nil { s.writeJSON(w, r, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()}); return }
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true, "items": items})
+}
+
+func (s *agentServer) handleOutboxUpsert(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) { s.writeJSON(w, r, http.StatusUnauthorized, map[string]any{"success": false, "error": "invalid or missing print token"}); return }
+	var entry OutboxEntry
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&entry); err != nil {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"}); return
+	}
+	if entry.ClientRef == "" || entry.RestaurantID == "" {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]any{"success": false, "error": "clientRef and restaurantId are required"}); return
+	}
+	if err := s.outbox.upsert(entry); err != nil { s.writeJSON(w, r, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()}); return }
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true})
+}
+
+func (s *agentServer) handleOutboxPatch(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) { s.writeJSON(w, r, http.StatusUnauthorized, map[string]any{"success": false, "error": "invalid or missing print token"}); return }
+	var body struct { ClientRef string `json:"clientRef"`; Changes map[string]any `json:"changes"` }
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&body); err != nil {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]any{"success": false, "error": "invalid JSON body"}); return
+	}
+	if body.ClientRef == "" { s.writeJSON(w, r, http.StatusBadRequest, map[string]any{"success": false, "error": "clientRef is required"}); return }
+	updated, err := s.outbox.update(body.ClientRef, body.Changes)
+	if err != nil { s.writeJSON(w, r, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()}); return }
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true, "item": updated})
+}
+
+func (s *agentServer) handleOutboxDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) { s.writeJSON(w, r, http.StatusUnauthorized, map[string]any{"success": false, "error": "invalid or missing print token"}); return }
+	clientRef := r.URL.Query().Get("clientRef")
+	if clientRef == "" { s.writeJSON(w, r, http.StatusBadRequest, map[string]any{"success": false, "error": "clientRef is required"}); return }
+	ok, err := s.outbox.remove(clientRef)
+	if err != nil { s.writeJSON(w, r, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()}); return }
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true, "deleted": ok})
+}
+
+func (s *agentServer) handleOutboxSync(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) { s.writeJSON(w, r, http.StatusUnauthorized, map[string]any{"success": false, "error": "invalid or missing print token"}); return }
+	var override syncConfig
+	_ = json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&override) // optional
+	res, err := s.outbox.syncOnce(s.cfg, override)
+	if err != nil { s.writeJSON(w, r, http.StatusInternalServerError, map[string]any{"success": false, "error": err.Error()}); return }
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"success": true, "result": res})
+}
+
 func main() {
 	cfg := loadConfig()
-	handler := newHandler(cfg, listPrinters, rawPrint)
+	store := newOfflineStore(cfg.OutboxPath)
+	_ = store.loadSyncConfig()
+	store.recoverStaleSyncing()
+	handler := newHandlerWithStore(cfg, listPrinters, rawPrint, store)
+	store.startBackgroundSync(cfg)
 
 	// Loopback only: the bridge is never reachable from the network.
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.port)
