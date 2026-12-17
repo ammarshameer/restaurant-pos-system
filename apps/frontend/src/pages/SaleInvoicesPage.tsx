@@ -15,6 +15,12 @@ import { socketClient } from '../lib/socket';
 import { usePermission } from '../lib/permissions';
 import { getAccessToken, getCurrentRestaurantId } from '../lib/session';
 import { listOutbox, getOutboxEntry, removeOutbox, updateOutbox, recoverStaleSyncingEntry, getOutboxStats, type OutboxStats } from '../lib/offline/db';
+import {
+  getCachedInvoicesPage,
+  mergeIntoInvoicesCache,
+  refreshInvoicesCache,
+  upsertCachedInvoice,
+} from '../lib/offline/invoicesCache';
 import { flushOfflineOutbox } from '../lib/offline/sync';
 import { useOnlineStatus } from '../lib/connectivity';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
@@ -117,6 +123,7 @@ export const SaleInvoicesPage: React.FC = () => {
 
   // Toast alert
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const online = useOnlineStatus();
 
   // Infinite Query: lazily loads 50 invoices per batch as the list scrolls.
   const {
@@ -127,9 +134,37 @@ export const SaleInvoicesPage: React.FC = () => {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate, businessDayStartHour],
-    queryFn: ({ pageParam = 1 }) =>
-      orderApi.getOrdersPaginated({
+    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate, businessDayStartHour, online],
+    queryFn: async ({ pageParam = 1 }) => {
+      const restaurantId = getCurrentRestaurantId();
+      const readCached = () =>
+        restaurantId
+          ? getCachedInvoicesPage(restaurantId, {
+              page: pageParam,
+              limit: PAGE_SIZE,
+              orderType: selectedOrderType !== 'ALL' ? selectedOrderType : undefined,
+              paymentStatus: selectedPaymentStatus !== 'ALL' ? selectedPaymentStatus : undefined,
+              search: searchQuery.trim() || undefined,
+              startDate: dateRangeBounds?.start,
+              endDate: dateRangeBounds?.end,
+            })
+          : Promise.resolve({
+              data: [] as Order[],
+              page: pageParam,
+              limit: PAGE_SIZE,
+              totalCount: 0,
+              hasMore: false,
+              totalDeliveryCharges: 0,
+              deliveryOrdersCount: 0,
+              totalServiceCharges: 0,
+              serviceOrdersCount: 0,
+            });
+
+      if (!navigator.onLine) {
+        return readCached();
+      }
+
+      const res = await orderApi.getOrdersPaginated({
         page: pageParam,
         limit: PAGE_SIZE,
         orderType: selectedOrderType !== 'ALL' ? selectedOrderType : undefined,
@@ -137,7 +172,17 @@ export const SaleInvoicesPage: React.FC = () => {
         search: searchQuery.trim() || undefined,
         startDate: dateRangeBounds?.start.toISOString(),
         endDate: dateRangeBounds?.end.toISOString(),
-      }),
+      });
+
+      if (res.offlineError) {
+        return readCached();
+      }
+
+      if (restaurantId && res.data.length > 0) {
+        void mergeIntoInvoicesCache(restaurantId, res.data).catch(() => undefined);
+      }
+      return res;
+    },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.page + 1 : undefined),
     // getOrdersPaginated resolves an empty page on network failure, so let
@@ -152,7 +197,6 @@ export const SaleInvoicesPage: React.FC = () => {
 
   // ---- Offline sales awaiting sync (merged into the list) -----------------
   const [pendingInvoices, setPendingInvoices] = useState<InvoiceRow[]>([]);
-  const online = useOnlineStatus();
   const [outboxStats, setOutboxStats] = useState<OutboxStats>({ total: 0, pending: 0, syncing: 0, failed: 0 });
   const [syncingNow, setSyncingNow] = useState(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
@@ -255,7 +299,10 @@ export const SaleInvoicesPage: React.FC = () => {
           row.tempNumber,
           row.customerName,
           row.customerPhone,
-          ...(row.items || []).map((item) => item.name),
+          row.deliveryAddress,
+          row.dineInTag,
+          row.notes,
+          ...(row.items || []).flatMap((item: any) => [item.name, item.menuItem?.name, item.deal?.name]),
         ]
           .filter(Boolean)
           .join(' ')
@@ -268,6 +315,14 @@ export const SaleInvoicesPage: React.FC = () => {
   }, [pendingInvoices, serverOrders, selectedOrderType, selectedPaymentStatus, searchQuery, dateRangeBounds]);
 
   const totalCount = serverTotalCount + pendingInvoices.length;
+
+  // Keep today's invoice snapshot warm while online so offline Sale Invoices
+  // continues showing today's server invoices alongside offline-queued ones.
+  useEffect(() => {
+    const restaurantId = getCurrentRestaurantId();
+    if (!restaurantId || !navigator.onLine) return;
+    void refreshInvoicesCache(restaurantId, businessDayStartHour).catch(() => undefined);
+  }, [online, businessDayStartHour]);
 
   // Real-time WebSocket updates: refresh/update active page cache
   useEffect(() => {
@@ -295,6 +350,8 @@ export const SaleInvoicesPage: React.FC = () => {
         };
       });
       dispatch(addOrder(incoming));
+      const rid = getCurrentRestaurantId();
+      if (rid && incoming?.id) void upsertCachedInvoice(rid, incoming).catch(() => undefined);
     };
 
     const handleUpdatedOrder = (incoming: any) => {
@@ -309,6 +366,8 @@ export const SaleInvoicesPage: React.FC = () => {
         };
       });
       dispatch(updateOrder(incoming));
+      const rid = getCurrentRestaurantId();
+      if (rid && incoming?.id) void upsertCachedInvoice(rid, incoming).catch(() => undefined);
     };
 
     socket.on('order:new', handleNewOrder);

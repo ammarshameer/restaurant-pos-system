@@ -24,6 +24,7 @@ import { getCurrentRestaurantId } from '../lib/session';
 import { getMenuCache, makeTempInvoiceNumber, queueInvoice } from '../lib/offline/db';
 import { getCachedMenuPage, refreshMenuCache } from '../lib/offline/menuCache';
 import { refreshCustomersCache } from '../lib/offline/customersCache';
+import { refreshInvoicesCache, upsertCachedInvoice } from '../lib/offline/invoicesCache';
 import {
   getPermitEvaluation,
   OFFLINE_PERMIT_EXPIRED_MESSAGE,
@@ -116,7 +117,8 @@ export const PosPage: React.FC = () => {
   useEffect(() => {
     if (!restaurantId || !navigator.onLine) return;
     void refreshCustomersCache(restaurantId).catch(() => undefined);
-  }, [restaurantId, online]);
+    void refreshInvoicesCache(restaurantId, authUser?.businessDayStartHour ?? 0).catch(() => undefined);
+  }, [restaurantId, online, authUser?.businessDayStartHour]);
 
   // Re-evaluate the offline permit regularly so an expiring 24h check-in is
   // reflected in the UI without a reload.
@@ -625,6 +627,13 @@ export const PosPage: React.FC = () => {
       const created = await orderApi.createOrder(newOrder);
       const resolvedOrderId = created?.id || orderId;
       const resolvedOrderNum = created?.orderNumber || orderNum;
+      if (restaurantId) {
+        void upsertCachedInvoice(restaurantId, {
+          ...newOrder,
+          id: resolvedOrderId,
+          orderNumber: resolvedOrderNum,
+        }).catch(() => undefined);
+      }
 
       setNotification(
         `✅ Order #${resolvedOrderNum} (${getOrderTypeIcon(orderType)} ${getOrderTypeLabel(orderType)}) sent to kitchen & saved!`
@@ -836,6 +845,13 @@ export const PosPage: React.FC = () => {
       const created = await orderApi.createOrder(newOrder);
       const resolvedOrderId = created?.id || orderId;
       const resolvedOrderNum = created?.orderNumber || orderNum;
+      if (restaurantId) {
+        void upsertCachedInvoice(restaurantId, {
+          ...newOrder,
+          id: resolvedOrderId,
+          orderNumber: resolvedOrderNum,
+        }).catch(() => undefined);
+      }
 
       const remainingAmountDue = isSettlingUdhaar ? 0 : Math.max(0, +(total - payAmount).toFixed(2));
 
@@ -1032,6 +1048,13 @@ export const PosPage: React.FC = () => {
       const created = await orderApi.createOrder(newOrder);
       const resolvedOrderId = created?.id || orderId;
       const resolvedOrderNum = created?.orderNumber || orderNum;
+      if (restaurantId) {
+        void upsertCachedInvoice(restaurantId, {
+          ...newOrder,
+          id: resolvedOrderId,
+          orderNumber: resolvedOrderNum,
+        }).catch(() => undefined);
+      }
 
       // 2. Call paymentApi with settleToCredit: true
       const payRes: any = await paymentApi.createPayment({

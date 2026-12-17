@@ -16,6 +16,7 @@ import {
 import { isAgentAvailable, agentSyncNow } from './agentOutbox';
 import { refreshMenuCache } from './menuCache';
 import { refreshCustomersCache } from './customersCache';
+import { refreshInvoicesCache } from './invoicesCache';
 import { refreshOfflinePermit } from './permit';
 
 /**
@@ -87,6 +88,7 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
         if ((res.synced || 0) > 0 || remaining === 0) {
           try { await refreshMenuCache(restaurantId); } catch {}
           try { await refreshCustomersCache(restaurantId); } catch {}
+          try { await refreshInvoicesCache(restaurantId); } catch {}
         }
         const finalRemaining = await countOutbox(restaurantId).catch(() => remaining);
         if (typeof window !== 'undefined' && (res.synced || 0) > 0) {
@@ -202,6 +204,11 @@ export async function flushOfflineOutbox(): Promise<FlushResult> {
         await refreshCustomersCache(restaurantId);
       } catch {
         // Same best-effort treatment as the menu snapshot.
+      }
+      try {
+        await refreshInvoicesCache(restaurantId);
+      } catch {
+        // Best-effort refresh of today's invoice snapshot.
       }
     }
 

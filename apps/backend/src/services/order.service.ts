@@ -689,11 +689,22 @@ export class OrderService {
       const orderNum = parseInt(q, 10);
       whereClause.OR = [
         ...(!isNaN(orderNum) ? [{ orderNumber: orderNum }] : []),
-        { customerName: { contains: q } },
-        { customerPhone: { contains: q } },
-        { deliveryAddress: { contains: q } },
-        { dineInTag: { contains: q } },
-        { notes: { contains: q } },
+        { customerName: { contains: q, mode: 'insensitive' } },
+        { customerPhone: { contains: q, mode: 'insensitive' } },
+        { deliveryAddress: { contains: q, mode: 'insensitive' } },
+        { dineInTag: { contains: q, mode: 'insensitive' } },
+        { notes: { contains: q, mode: 'insensitive' } },
+        {
+          items: {
+            some: {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' } },
+                { menuItem: { name: { contains: q, mode: 'insensitive' } } },
+                { deal: { name: { contains: q, mode: 'insensitive' } } },
+              ],
+            },
+          },
+        },
       ];
     }
 

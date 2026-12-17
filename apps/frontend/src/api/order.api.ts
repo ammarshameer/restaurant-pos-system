@@ -130,7 +130,7 @@ export const orderApi = {
     startDate?: string;
     endDate?: string;
     restaurantId?: string;
-  }): Promise<PaginatedResponse<Order> & { totalDeliveryCharges?: number; deliveryOrdersCount?: number; totalServiceCharges?: number; serviceOrdersCount?: number }> => {
+  }): Promise<PaginatedResponse<Order> & { totalDeliveryCharges?: number; deliveryOrdersCount?: number; totalServiceCharges?: number; serviceOrdersCount?: number; offlineError?: boolean }> => {
     let restaurantId: string;
     try {
       restaurantId = getTenantRestaurantId(params?.restaurantId);
@@ -167,6 +167,14 @@ export const orderApi = {
       }
     } catch (e) {
       console.warn('Failed to fetch paginated orders from backend:', e);
+      return {
+        data: [],
+        page: params?.page || 1,
+        limit: params?.limit || 50,
+        totalCount: 0,
+        hasMore: false,
+        offlineError: true,
+      };
     }
     return {
       data: [],
