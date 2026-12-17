@@ -186,7 +186,10 @@ export async function getCachedInvoicesPage(
         String(order.orderNumber ?? ''),
         order.customerName,
         order.customerPhone,
-        ...(order.items || []).map((i) => i.name),
+        order.deliveryAddress,
+        order.dineInTag,
+        order.notes,
+        ...(order.items || []).flatMap((i: any) => [i.name, i.menuItem?.name, i.deal?.name]),
       ]
         .filter(Boolean)
         .join(' ')

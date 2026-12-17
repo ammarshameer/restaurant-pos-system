@@ -299,7 +299,10 @@ export const SaleInvoicesPage: React.FC = () => {
           row.tempNumber,
           row.customerName,
           row.customerPhone,
-          ...(row.items || []).map((item) => item.name),
+          row.deliveryAddress,
+          row.dineInTag,
+          row.notes,
+          ...(row.items || []).flatMap((item: any) => [item.name, item.menuItem?.name, item.deal?.name]),
         ]
           .filter(Boolean)
           .join(' ')
