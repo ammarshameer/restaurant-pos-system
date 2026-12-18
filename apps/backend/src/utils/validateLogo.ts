@@ -18,8 +18,8 @@ export function validateLogo(logoUrl?: string | null): { valid: boolean; error?:
     };
   }
 
-  // Validate HTTPS URL
-  if (trimmed.startsWith('https://')) {
+  // Validate HTTPS URL or internal B2 media proxy path
+  if (trimmed.startsWith('https://') || trimmed.startsWith('/api/media/')) {
     return { valid: true };
   }
 
