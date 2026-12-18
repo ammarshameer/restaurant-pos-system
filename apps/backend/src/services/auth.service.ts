@@ -368,6 +368,22 @@ export class AuthService {
 
     await this.saveRefreshToken(owner.id, refreshToken);
 
+    let finalLogoUrl = restaurant.logoUrl;
+    if (restaurant.logoUrl && restaurant.logoUrl.startsWith('data:image/')) {
+      try {
+        const uploadedLogo = await persistImageForStorage(restaurant.logoUrl, restaurant.id, 'branding');
+        if (uploadedLogo && uploadedLogo !== restaurant.logoUrl) {
+          await prisma.restaurant.update({
+            where: { id: restaurant.id },
+            data: { logoUrl: uploadedLogo },
+          });
+          finalLogoUrl = uploadedLogo;
+        }
+      } catch (err) {
+        console.warn('[Auth] Failed to upload onboarding logo to B2:', (err as any)?.message || err);
+      }
+    }
+
     return {
       message: 'Restaurant onboarded successfully',
       restaurant: {
@@ -377,7 +393,7 @@ export class AuthService {
         address: restaurant.address,
         phone: restaurant.phone,
         email: restaurant.email,
-        logoUrl: restaurant.logoUrl,
+        logoUrl: finalLogoUrl,
       },
       user: {
         id: owner.id,
@@ -391,7 +407,7 @@ export class AuthService {
         restaurantId: restaurant.id,
         restaurantName: restaurant.name,
         restaurantSlug: restaurant.slug,
-        restaurantLogoUrl: restaurant.logoUrl,
+        restaurantLogoUrl: finalLogoUrl,
         permissions,
         features: await getEnabledFeatures(restaurant.id),
         isOwnerRole: true,
