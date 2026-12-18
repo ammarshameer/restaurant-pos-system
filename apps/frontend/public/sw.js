@@ -72,6 +72,27 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
+  // Immutable B2-backed media images: cache-first so menu/deal photos work offline.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/media/')) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) =>
+          cached ||
+          fetch(request).then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => undefined);
+            }
+            return response;
+          })
+      )
+    );
+    return;
+  }
+
   // API and cross-origin traffic (sockets, print agent, CDNs) is network-only.
   if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
   if (url.pathname === '/sw.js') return;

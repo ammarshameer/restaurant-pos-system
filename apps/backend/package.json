@@ -16,6 +16,7 @@
     "db:migrate:status": "prisma migrate status",
     "db:migrate:check": "bash scripts/check-migration-baseline.sh",
     "db:migrate:baseline": "bash scripts/baseline-live-db.sh",
+    "db:migrate:images-b2": "tsx scripts/migrate-images-to-b2.ts",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:backfill": "tsx prisma/backfill-multi-tenant.ts",
@@ -33,6 +34,7 @@
     "db:set-platform-password": "tsx scripts/set-platform-password.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1193.0",
     "@prisma/client": "^5.10.2",
     "@sentry/node": "^9.47.2",
     "archiver": "^7.0.1",

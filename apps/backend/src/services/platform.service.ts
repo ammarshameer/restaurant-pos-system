@@ -7,6 +7,7 @@ import { ALL_PERMISSIONS, slugify } from '../permissions';
 import { getEnabledFeatures } from './feature.service';
 import { JWT_SECRET, JWT_PLATFORM_SECRET, JWT_REFRESH_SECRET } from '../config/secrets';
 import { validateLogo } from '../utils/validateLogo';
+import { persistImageForStorage, deleteStoredMedia } from './storage.service';
 
 const prisma = new PrismaClient();
 const authService = new AuthService();
@@ -484,7 +485,12 @@ export class PlatformService {
       }
       updatePayload.businessDayStartHour = hr;
     }
-    if (data.logoUrl !== undefined) updatePayload.logoUrl = data.logoUrl;
+    if (data.logoUrl !== undefined) {
+      updatePayload.logoUrl = await persistImageForStorage(data.logoUrl, id, 'branding');
+      if (existing.logoUrl && existing.logoUrl !== updatePayload.logoUrl) {
+        void deleteStoredMedia(existing.logoUrl);
+      }
+    }
     if (data.isActive !== undefined) updatePayload.isActive = Boolean(data.isActive);
 
     if (data.slug !== undefined && data.slug.trim() && data.slug !== existing.slug) {
