@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { persistImageForStorage, deleteStoredMedia } from './storage.service';
 
 const prisma = new PrismaClient();
 
@@ -257,6 +258,8 @@ export class MenuService {
       if (!inventoryItem) throw Object.assign(new Error('Inventory item not found in this business'), { name: 'ValidationError', statusCode: 400 });
     }
 
+    const storedImageUrl = await persistImageForStorage(data.imageUrl, data.restaurantId, 'menu');
+
     return prisma.menuItem.create({
       data: {
         ...(data.id ? { id: data.id } : {}),
@@ -266,7 +269,7 @@ export class MenuService {
         cost: data.cost !== undefined && data.cost !== null ? Number(data.cost) : null,
         categoryId: resolvedCategoryId,
         restaurantId: data.restaurantId,
-        imageUrl: data.imageUrl,
+        imageUrl: storedImageUrl,
         preparationTime: data.preparationTime !== undefined && data.preparationTime !== null ? Number(data.preparationTime) : 10,
         isAvailable: data.isAvailable !== undefined ? Boolean(data.isAvailable) : true,
         is86d: data.is86d !== undefined ? Boolean(data.is86d) : false,
@@ -349,7 +352,12 @@ export class MenuService {
     if (data.description !== undefined) updateData.description = data.description;
     if (data.price !== undefined) updateData.price = Number(data.price);
     if (data.cost !== undefined) updateData.cost = data.cost !== null ? Number(data.cost) : null;
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl;
+    if (data.imageUrl !== undefined) {
+      updateData.imageUrl = await persistImageForStorage(data.imageUrl, restaurantId, 'menu');
+      if (existing.imageUrl && existing.imageUrl !== updateData.imageUrl) {
+        void deleteStoredMedia(existing.imageUrl);
+      }
+    }
     if (data.preparationTime !== undefined) {
       updateData.preparationTime = data.preparationTime !== null ? Number(data.preparationTime) : null;
     }

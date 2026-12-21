@@ -8,6 +8,7 @@ import {
 import { slugify } from '../permissions';
 import { getOwnerContactDetails } from '../utils/ownerContact';
 import { validateLogo } from '../utils/validateLogo';
+import { persistImageForStorage, deleteStoredMedia } from '../services/storage.service';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -117,7 +118,13 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
       updateData.themeMode = themeMode;
     }
 
+    let previousLogoUrl: string | null = null;
     if (logoUrl !== undefined) {
+      const current = await prisma.restaurant.findUnique({
+        where: { id: restaurantId },
+        select: { logoUrl: true },
+      });
+      previousLogoUrl = current?.logoUrl ?? null;
       if (logoUrl === null || logoUrl === '') {
         updateData.logoUrl = null;
       } else {
@@ -125,7 +132,10 @@ router.patch('/business', requirePermission('settings.manage'), async (req: Auth
         if (!validation.valid) {
           return res.status(400).json({ error: validation.error });
         }
-        updateData.logoUrl = logoUrl;
+        updateData.logoUrl = await persistImageForStorage(logoUrl, restaurantId, 'branding');
+      }
+      if (previousLogoUrl && previousLogoUrl !== updateData.logoUrl) {
+        void deleteStoredMedia(previousLogoUrl);
       }
     }
 

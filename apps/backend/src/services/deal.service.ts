@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import { hasFeature } from './feature.service';
 import { redactCosting } from './cost-redaction.service';
+import { persistImageForStorage, deleteStoredMedia } from './storage.service';
 
 const prisma = new PrismaClient();
 
@@ -161,6 +162,8 @@ export class DealService {
       (item) => item && item.menuItemId && Number(item.quantity) > 0
     );
 
+    const storedImageUrl = await persistImageForStorage(data.imageUrl, data.restaurantId, 'deals');
+
     const created = await prisma.deal.create({
       data: {
         name: (data.name || '').trim(),
@@ -168,7 +171,7 @@ export class DealService {
         price: Number(data.price),
         isActive: data.isActive !== undefined ? Boolean(data.isActive) : true,
         restaurantId: data.restaurantId,
-        imageUrl: data.imageUrl?.trim() || null,
+        imageUrl: storedImageUrl,
         items:
           validItems.length > 0
             ? {
@@ -216,7 +219,12 @@ export class DealService {
     if (data.description !== undefined) updateData.description = data.description?.trim() || null;
     if (data.price !== undefined) updateData.price = Number(data.price);
     if (data.isActive !== undefined) updateData.isActive = Boolean(data.isActive);
-    if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl?.trim() || null;
+    if (data.imageUrl !== undefined) {
+      updateData.imageUrl = await persistImageForStorage(data.imageUrl, restaurantId, 'deals');
+      if (existing.imageUrl && existing.imageUrl !== updateData.imageUrl) {
+        void deleteStoredMedia(existing.imageUrl);
+      }
+    }
 
     return prisma.$transaction(async (tx) => {
       const itemsList = data.items !== undefined ? data.items : data.dealItems;

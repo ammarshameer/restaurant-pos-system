@@ -1,4 +1,26 @@
-export type BusinessDateRange = 'all' | 'today' | 'yesterday' | 'week' | '30d' | 'month' | 'custom';
+export type BusinessDateRange =
+  | 'all'
+  | 'today'
+  | 'yesterday'
+  | 'week'
+  | '30d'
+  | 'month'
+  | 'periodic'
+  | 'asOn'
+  | 'custom';
+
+export function toInputDateString(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+    date.getDate()
+  ).padStart(2, '0')}`;
+}
+
+export function formatDisplayDate(inputDate?: string): string {
+  if (!inputDate) return '';
+  const parts = inputDate.split('-');
+  if (parts.length !== 3) return inputDate;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
 
 export function formatBusinessHourLabel(hour?: number | null): string {
   const h = Number.isInteger(Number(hour)) ? Math.max(0, Math.min(23, Number(hour))) : 0;
@@ -27,7 +49,8 @@ export const BUSINESS_DAY_HOUR_OPTIONS: Array<{ value: number; label: string }> 
 export function getBusinessDayRange(
   range: BusinessDateRange,
   selectedDate?: string,
-  businessDayStartHour = 0
+  businessDayStartHour = 0,
+  endDateStr?: string
 ): { start: Date; end: Date } | null {
   if (range === 'all') return null;
 
@@ -63,6 +86,27 @@ export function getBusinessDayRange(
   if (range === '30d') {
     const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 29, cutoff, 0, 0, 0);
     return { start, end: todayEnd };
+  }
+
+  if (range === 'periodic') {
+    const parsedFrom = selectedDate ? new Date(`${selectedDate}T00:00:00`) : now;
+    const parsedTo = endDateStr ? new Date(`${endDateStr}T00:00:00`) : parsedFrom;
+    const dFrom = Number.isNaN(parsedFrom.getTime()) ? now : parsedFrom;
+    const dTo = Number.isNaN(parsedTo.getTime()) ? dFrom : parsedTo;
+    const [first, second] = dFrom.getTime() <= dTo.getTime() ? [dFrom, dTo] : [dTo, dFrom];
+    const start = new Date(first.getFullYear(), first.getMonth(), first.getDate(), cutoff, 0, 0, 0);
+    const end = new Date(second.getFullYear(), second.getMonth(), second.getDate() + 1, cutoff, 0, 0, 0);
+    end.setMilliseconds(end.getMilliseconds() - 1);
+    return { start, end };
+  }
+
+  if (range === 'asOn') {
+    const parsed = selectedDate ? new Date(`${selectedDate}T00:00:00`) : now;
+    const d = Number.isNaN(parsed.getTime()) ? now : parsed;
+    const start = new Date(2000, 0, 1, 0, 0, 0, 0);
+    const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, cutoff, 0, 0, 0);
+    end.setMilliseconds(end.getMilliseconds() - 1);
+    return { start, end };
   }
 
   if (range === 'custom') {

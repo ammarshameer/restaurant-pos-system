@@ -10,6 +10,7 @@ import { attemptLockService } from './attempt-lock.service';
 import { DEFAULT_EXPENSE_CATEGORIES } from './expenses.service';
 import { ValidationError } from '../lib/errors';
 import { validateLogo } from '../utils/validateLogo';
+import { persistImageForStorage, deleteStoredMedia } from './storage.service';
 
 export type EmployeeRole = 'OWNER' | 'MANAGER' | 'CHEF' | 'WAITER' | 'CASHIER' | string;
 
@@ -367,6 +368,22 @@ export class AuthService {
 
     await this.saveRefreshToken(owner.id, refreshToken);
 
+    let finalLogoUrl = restaurant.logoUrl;
+    if (restaurant.logoUrl && restaurant.logoUrl.startsWith('data:image/')) {
+      try {
+        const uploadedLogo = await persistImageForStorage(restaurant.logoUrl, restaurant.id, 'branding');
+        if (uploadedLogo && uploadedLogo !== restaurant.logoUrl) {
+          await prisma.restaurant.update({
+            where: { id: restaurant.id },
+            data: { logoUrl: uploadedLogo },
+          });
+          finalLogoUrl = uploadedLogo;
+        }
+      } catch (err) {
+        console.warn('[Auth] Failed to upload onboarding logo to B2:', (err as any)?.message || err);
+      }
+    }
+
     return {
       message: 'Restaurant onboarded successfully',
       restaurant: {
@@ -376,7 +393,7 @@ export class AuthService {
         address: restaurant.address,
         phone: restaurant.phone,
         email: restaurant.email,
-        logoUrl: restaurant.logoUrl,
+        logoUrl: finalLogoUrl,
       },
       user: {
         id: owner.id,
@@ -390,7 +407,7 @@ export class AuthService {
         restaurantId: restaurant.id,
         restaurantName: restaurant.name,
         restaurantSlug: restaurant.slug,
-        restaurantLogoUrl: restaurant.logoUrl,
+        restaurantLogoUrl: finalLogoUrl,
         permissions,
         features: await getEnabledFeatures(restaurant.id),
         isOwnerRole: true,
@@ -1000,14 +1017,34 @@ export class AuthService {
       throw new ValidationError('Address is required');
     }
 
-    const logoUrl =
+    const normalizedLogoUrl =
       data.logoUrl !== undefined
         ? normalizeLogo(data.logoUrl, 'Profile logo')
         : employee.logoUrl;
-    const businessLogoUrl =
+    const logoUrl =
+      data.logoUrl !== undefined
+        ? await persistImageForStorage(normalizedLogoUrl, restaurantId, 'employees')
+        : employee.logoUrl;
+
+    const normalizedBusinessLogoUrl =
       data.businessLogoUrl !== undefined
         ? normalizeLogo(data.businessLogoUrl, 'Business logo')
         : employee.restaurant?.logoUrl ?? null;
+    const businessLogoUrl =
+      data.businessLogoUrl !== undefined
+        ? await persistImageForStorage(normalizedBusinessLogoUrl, restaurantId, 'branding')
+        : employee.restaurant?.logoUrl ?? null;
+
+    if (data.logoUrl !== undefined && employee.logoUrl && employee.logoUrl !== logoUrl) {
+      void deleteStoredMedia(employee.logoUrl);
+    }
+    if (
+      data.businessLogoUrl !== undefined &&
+      employee.restaurant?.logoUrl &&
+      employee.restaurant.logoUrl !== businessLogoUrl
+    ) {
+      void deleteStoredMedia(employee.restaurant.logoUrl);
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       if (data.businessLogoUrl !== undefined) {

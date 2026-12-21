@@ -29,6 +29,7 @@ import payrollRoutes from './routes/payroll.routes';
 import publicRoutes from './routes/public.routes';
 import weborderRoutes from './routes/weborder.routes';
 import offlineRoutes from './routes/offline.routes';
+import mediaRoutes from './routes/media.routes';
 import { expireStaleWebOrders, purgeOldWebOrders } from './services/weborder.service';
 import { migrateExistingBusinesses } from './services/feature.service';
 import { errorHandler } from './middleware/errorHandler';
@@ -188,6 +189,9 @@ app.get('/api/health', handleHealthCheck);
 // - Everything else (all mutations and all other routes) must never be
 //   cached, exactly as before.
 app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' && req.path.startsWith('/media/')) {
+    return next();
+  }
   if (req.method === 'GET' && req.path.startsWith('/menu')) {
     res.setHeader('Cache-Control', 'private, max-age=30, must-revalidate');
   } else {
@@ -199,6 +203,7 @@ app.use('/api', (req, res, next) => {
 });
 
 // API Routes
+app.use('/api/media', mediaRoutes);
 app.use('/api/platform', platformRoutes);
 app.use('/api/permissions', permissionRoutes);
 app.use('/api/auth', authRoutes);
