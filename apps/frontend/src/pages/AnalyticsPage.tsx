@@ -11,6 +11,12 @@ import { settingsApi } from '../api/settings.api';
 import { InfiniteScrollSentinel } from '../components/InfiniteScrollSentinel';
 import { formatPKR, formatNumber } from '../utils/format';
 import { getBusinessDayRange } from '../utils/businessDay';
+import {
+  DateRangeFilter,
+  createDefaultDateRange,
+  getPeriodTriggerLabel,
+  type DateRangeValue,
+} from '../components/ui';
 
 type DateRange = 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
@@ -48,8 +54,7 @@ export const AnalyticsPage: React.FC = () => {
   });
   const businessDayStartHour = branding?.businessDayStartHour ?? authUser?.businessDayStartHour ?? 0;
 
-  const [dateRange, setDateRange] = useState<DateRange>('today');
-  const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('today'));
   const [loading, setLoading] = useState(false);
 
   // Fetch latest orders directly from backend database on mount
@@ -72,27 +77,10 @@ export const AnalyticsPage: React.FC = () => {
 
   // Compute date boundary for selected range (respecting late-night shift cutoff hour)
   const dateRangeBounds = useMemo(() => {
-    return getBusinessDayRange(dateRange, selectedDate, businessDayStartHour)!;
-  }, [dateRange, selectedDate, businessDayStartHour]);
+    return getBusinessDayRange(period.range, period.fromDate, businessDayStartHour, period.toDate)!;
+  }, [period.range, period.fromDate, period.toDate, businessDayStartHour]);
 
-  const dateRangeLabel = useMemo(() => {
-    if (dateRange === 'custom') {
-      const parsed = new Date(`${selectedDate}T00:00:00`);
-      if (Number.isNaN(parsed.getTime())) return 'Selected date';
-      return parsed.toLocaleDateString('en-PK', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      });
-    }
-    const labels: Record<Exclude<DateRange, 'custom'>, string> = {
-      today: 'Today',
-      yesterday: 'Yesterday',
-      week: 'Last 7 Days',
-      month: 'This Month',
-    };
-    return labels[dateRange];
-  }, [dateRange, selectedDate]);
+  const dateRangeLabel = useMemo(() => getPeriodTriggerLabel(period), [period]);
 
   // Filter orders matching current date range
   const filteredOrders = useMemo(() => {
@@ -523,48 +511,14 @@ export const AnalyticsPage: React.FC = () => {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {[
-            { id: 'today', label: 'Today' },
-            { id: 'yesterday', label: 'Yesterday' },
-            { id: 'week', label: 'Last 7 Days' },
-            { id: 'month', label: 'This Month' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              className={`btn btn-sm ${dateRange === tab.id ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setDateRange(tab.id as DateRange)}
-            >
-              {tab.label}
-            </button>
-          ))}
-
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '4px 10px',
-              borderRadius: 'var(--radius-md)',
-              border: `1px solid ${dateRange === 'custom' ? 'var(--primary)' : 'var(--border-color)'}`,
-              background: dateRange === 'custom' ? 'rgba(var(--primary-rgb), 0.12)' : 'transparent',
-            }}
-          >
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              📅 Pick a date
-            </span>
-            <input
-              type="date"
-              className="form-input"
-              value={selectedDate}
-              max={toInputDate(new Date())}
-              onChange={(e) => {
-                setSelectedDate(e.target.value);
-                setDateRange('custom');
-              }}
-              style={{ fontSize: '12px', padding: '5px 8px', width: '150px' }}
-            />
-          </label>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <DateRangeFilter
+            label="Period"
+            value={period}
+            onChange={setPeriod}
+            align="right"
+            style={{ minWidth: '220px' }}
+          />
         </div>
       </div>
 

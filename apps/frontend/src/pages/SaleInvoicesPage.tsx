@@ -24,7 +24,13 @@ import {
 import { flushOfflineOutbox } from '../lib/offline/sync';
 import { useOnlineStatus } from '../lib/connectivity';
 import { getBusinessDayRange, formatBusinessHourLabel } from '../utils/businessDay';
-import { Input, Select } from '../components/ui';
+import {
+  DateRangeFilter,
+  Input,
+  Select,
+  createDefaultDateRange,
+  type DateRangeValue,
+} from '../components/ui';
 
 type InvoiceDateRange = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
 
@@ -86,13 +92,12 @@ export const SaleInvoicesPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderType, setSelectedOrderType] = useState<'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY'>('ALL');
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID'>('ALL');
-  const [dateRange, setDateRange] = useState<InvoiceDateRange>('all');
-  const [selectedDate, setSelectedDate] = useState<string>(() => toInputDate(new Date()));
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('all'));
   const PAGE_SIZE = 50;
 
   const dateRangeBounds = useMemo(
-    () => getBusinessDayRange(dateRange, selectedDate, businessDayStartHour),
-    [dateRange, selectedDate, businessDayStartHour]
+    () => getBusinessDayRange(period.range, period.fromDate, businessDayStartHour, period.toDate),
+    [period.range, period.fromDate, period.toDate, businessDayStartHour]
   );
 
   // Receipt Modal State
@@ -134,7 +139,7 @@ export const SaleInvoicesPage: React.FC = () => {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, dateRange, selectedDate, businessDayStartHour, online],
+    queryKey: ['orders', selectedOrderType, selectedPaymentStatus, searchQuery, period.range, period.fromDate, period.toDate, businessDayStartHour, online],
     queryFn: async ({ pageParam = 1 }) => {
       const restaurantId = getCurrentRestaurantId();
       const readCached = () =>
@@ -1171,33 +1176,14 @@ export const SaleInvoicesPage: React.FC = () => {
             />
           </div>
 
-          <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
-            <label className="form-label">Date</label>
-            <Select
-              size="md"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value as InvoiceDateRange)}
-            >
-              <option value="all">All Dates</option>
-              <option value="today">Today</option>
-              <option value="yesterday">Yesterday</option>
-              <option value="week">Last 7 Days</option>
-              <option value="month">This Month</option>
-              <option value="custom">Custom Date</option>
-            </Select>
+          <div className="form-group" style={{ flex: '0 1 230px', minWidth: '210px', marginBottom: 0 }}>
+            <DateRangeFilter
+              label="Period"
+              value={period}
+              onChange={setPeriod}
+              allowAll
+            />
           </div>
-
-          {dateRange === 'custom' && (
-            <div className="form-group" style={{ flex: '0 1 180px', minWidth: '160px', marginBottom: 0 }}>
-              <label className="form-label">Pick Date</label>
-              <Input
-                type="date"
-                size="md"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-              />
-            </div>
-          )}
 
           <div className="form-group" style={{ flex: '0 1 190px', minWidth: '170px', marginBottom: 0 }}>
             <label className="form-label">Order Type</label>

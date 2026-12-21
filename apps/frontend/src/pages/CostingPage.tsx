@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { RootState } from '../store/store';
 import { settingsApi } from '../api/settings.api';
 import { getBusinessDayRange } from '../utils/businessDay';
+import { DateRangeFilter, createDefaultDateRange, type DateRangeValue } from '../components/ui';
 
 export const CostingPage: React.FC = () => {
   const user = useSelector((state: RootState) => state.auth.user);
@@ -26,7 +27,7 @@ export const CostingPage: React.FC = () => {
   const canSeeProfit = Boolean(user?.isOwnerRole || user?.role === 'OWNER' || perms.includes('profit.view'));
 
   const [activeTab, setActiveTab] = useState<'overview' | 'menu' | 'inventory' | 'transactions' | 'profit-loss'>('overview');
-  const [dateRange, setDateRange] = useState<'today' | '7d' | '30d' | 'all'>('30d');
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('30d'));
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -44,8 +45,7 @@ export const CostingPage: React.FC = () => {
   const [pnlLoading, setPnlLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    const mapped = dateRange === '7d' ? 'week' : dateRange;
-    const bounds = getBusinessDayRange(mapped, undefined, businessDayStartHour);
+    const bounds = getBusinessDayRange(period.range, period.fromDate, businessDayStartHour, period.toDate);
     if (!bounds) {
       setStartDate('');
       setEndDate('');
@@ -53,7 +53,7 @@ export const CostingPage: React.FC = () => {
       setStartDate(bounds.start.toISOString());
       setEndDate(bounds.end.toISOString());
     }
-  }, [dateRange, businessDayStartHour]);
+  }, [period.range, period.fromDate, period.toDate, businessDayStartHour]);
 
   const loadPnl = async () => {
     setPnlLoading(true);
@@ -147,17 +147,14 @@ export const CostingPage: React.FC = () => {
         </div>
 
         {/* Date Filter */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          {(['today', '7d', '30d', 'all'] as const).map((r) => (
-            <button
-              key={r}
-              className={`btn btn-sm ${dateRange === r ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setDateRange(r)}
-            >
-              {r === 'today' ? 'Today' : r === '7d' ? 'Last 7 Days' : r === '30d' ? 'Last 30 Days' : 'All Time'}
-            </button>
-          ))}
-        </div>
+        <DateRangeFilter
+          label="Period"
+          value={period}
+          onChange={setPeriod}
+          allowAll
+          align="right"
+          style={{ minWidth: '220px' }}
+        />
       </div>
 
       {/* Tabs */}

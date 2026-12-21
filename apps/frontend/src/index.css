@@ -2270,3 +2270,166 @@ body.no-internet .btn-primary {
   width: 100%;
   justify-content: center;
 }
+
+/* ============================================
+   Autofixia-style Period Date Range Filter
+   ============================================ */
+.ui-period-filter {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 195px;
+}
+
+.ui-period-trigger {
+  width: 100%;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.ui-period-trigger:hover,
+.ui-period-trigger.is-open {
+  border-color: var(--border-active);
+}
+
+.ui-period-trigger.is-open {
+  box-shadow: 0 0 0 3px var(--primary-tint);
+}
+
+.ui-period-trigger-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ui-period-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ui-period-value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ui-period-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.ui-period-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.ui-period-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 60;
+  display: flex;
+  background: var(--bg-modal);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ui-period-popover.align-left {
+  left: 0;
+}
+
+.ui-period-popover.align-right {
+  right: 0;
+}
+
+.ui-period-presets {
+  display: flex;
+  flex-direction: column;
+  min-width: 170px;
+  padding: 6px 0;
+}
+
+.ui-period-popover.has-panel .ui-period-presets {
+  border-right: 1px solid var(--border-color);
+}
+
+.ui-period-option {
+  width: 100%;
+  padding: 9px 16px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+
+.ui-period-option:hover {
+  background: var(--bg-tertiary);
+}
+
+.ui-period-option.is-active {
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.ui-period-panel {
+  padding: 16px 18px;
+  min-width: 340px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ui-period-panel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.ui-period-panel-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+
+@media (max-width: 640px) {
+  .ui-period-popover.has-panel {
+    flex-direction: column;
+    max-width: calc(100vw - 32px);
+  }
+  .ui-period-popover.has-panel .ui-period-presets {
+    border-right: none;
+    border-bottom: 1px solid var(--border-color);
+  }
+  .ui-period-panel {
+    min-width: 260px;
+  }
+  .ui-period-panel-grid {
+    grid-template-columns: 1fr;
+  }
+}
