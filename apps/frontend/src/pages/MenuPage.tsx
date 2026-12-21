@@ -141,6 +141,7 @@ export const MenuPage: React.FC = () => {
       isAvailable: item.is86d,
     });
     queryClient.invalidateQueries({ queryKey: ['menu-items'] });
+    queryClient.invalidateQueries({ queryKey: ['pos-menu-items'] });
     showToast(
       item.is86d
         ? `🟢 '${item.name}' marked IN STOCK (saved to DB & available in POS)`
@@ -153,6 +154,7 @@ export const MenuPage: React.FC = () => {
       dispatch(removeMenuItem(item.id));
       await menuApi.deleteMenuItem(item.id);
       queryClient.invalidateQueries({ queryKey: ['menu-items'] });
+    queryClient.invalidateQueries({ queryKey: ['pos-menu-items'] });
       showToast(`🗑️ '${item.name}' deleted from database & menu`);
     }
   };
@@ -262,6 +264,7 @@ export const MenuPage: React.FC = () => {
       dispatch(updateMenuItem(updated));
       await menuApi.updateMenuItem(updated.id, updated);
       queryClient.invalidateQueries({ queryKey: ['menu-items'] });
+    queryClient.invalidateQueries({ queryKey: ['pos-menu-items'] });
       showToast(`✅ '${updated.name}' updated in database with ${formattedIngredients.length} linked ingredients!`);
     } else {
       const localItem: MenuItem = {
@@ -282,6 +285,7 @@ export const MenuPage: React.FC = () => {
       const newItem: MenuItem = { ...localItem, id: created.id };
       dispatch(addMenuItem(newItem));
       queryClient.invalidateQueries({ queryKey: ['menu-items'] });
+    queryClient.invalidateQueries({ queryKey: ['pos-menu-items'] });
       showToast(`🎉 '${newItem.name}' created in Database with ${formattedIngredients.length} linked ingredients!`);
     }
 

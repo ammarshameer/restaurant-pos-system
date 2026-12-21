@@ -54,7 +54,7 @@ export const AnalyticsPage: React.FC = () => {
   });
   const businessDayStartHour = branding?.businessDayStartHour ?? authUser?.businessDayStartHour ?? 0;
 
-  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('today'));
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('week'));
   const [loading, setLoading] = useState(false);
 
   // Fetch latest orders directly from backend database on mount
