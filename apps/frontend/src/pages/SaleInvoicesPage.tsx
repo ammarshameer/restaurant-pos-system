@@ -92,7 +92,7 @@ export const SaleInvoicesPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedOrderType, setSelectedOrderType] = useState<'ALL' | 'DINE_IN' | 'TAKE_AWAY' | 'DELIVERY'>('ALL');
   const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'UDHAAR' | 'UNPAID'>('ALL');
-  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('all'));
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('week'));
   const PAGE_SIZE = 50;
 
   const dateRangeBounds = useMemo(
@@ -1181,7 +1181,6 @@ export const SaleInvoicesPage: React.FC = () => {
               label="Period"
               value={period}
               onChange={setPeriod}
-              allowAll
             />
           </div>
 

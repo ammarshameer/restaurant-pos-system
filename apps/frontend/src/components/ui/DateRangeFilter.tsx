@@ -17,7 +17,6 @@ export interface DateRangeFilterProps {
   value: DateRangeValue;
   onChange: (next: DateRangeValue) => void;
   label?: string;
-  allowAll?: boolean;
   align?: 'left' | 'right';
   className?: string;
   style?: React.CSSProperties;
@@ -56,7 +55,7 @@ export function getPeriodTriggerLabel(value: DateRangeValue): string {
 }
 
 export function createDefaultDateRange(
-  range: BusinessDateRange = 'today'
+  range: BusinessDateRange = 'week'
 ): DateRangeValue {
   const today = toInputDateString(new Date());
   return {
@@ -70,7 +69,6 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   value,
   onChange,
   label = 'Period',
-  allowAll = false,
   align = 'left',
   className = '',
   style,
@@ -97,7 +95,6 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   }, [open]);
 
   const presets: Array<{ key: BusinessDateRange; label: string }> = [
-    ...(allowAll ? [{ key: 'all' as BusinessDateRange, label: 'All Dates' }] : []),
     { key: 'today', label: 'Today' },
     { key: 'yesterday', label: 'Yesterday' },
     { key: 'week', label: 'Last 7 days' },

@@ -193,7 +193,9 @@ app.use('/api', (req, res, next) => {
     return next();
   }
   if (req.method === 'GET' && req.path.startsWith('/menu')) {
-    res.setHeader('Cache-Control', 'private, max-age=30, must-revalidate');
+    // Revalidate with ETag on every request so newly added/edited menu items
+    // appear immediately in POS while unchanged responses still return 304 (0 bytes).
+    res.setHeader('Cache-Control', 'private, no-cache');
   } else {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');

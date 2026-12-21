@@ -27,7 +27,7 @@ export const CostingPage: React.FC = () => {
   const canSeeProfit = Boolean(user?.isOwnerRole || user?.role === 'OWNER' || perms.includes('profit.view'));
 
   const [activeTab, setActiveTab] = useState<'overview' | 'menu' | 'inventory' | 'transactions' | 'profit-loss'>('overview');
-  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('30d'));
+  const [period, setPeriod] = useState<DateRangeValue>(() => createDefaultDateRange('week'));
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -151,7 +151,6 @@ export const CostingPage: React.FC = () => {
           label="Period"
           value={period}
           onChange={setPeriod}
-          allowAll
           align="right"
           style={{ minWidth: '220px' }}
         />
